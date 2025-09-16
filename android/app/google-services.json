@@ -1,0 +1,30 @@
+{
+  "project_info": {
+    "project_number": "950009347999",
+    "firebase_url": "https://queue-aa6fd-default-rtdb.firebaseio.com",
+    "project_id": "queue-aa6fd",
+    "storage_bucket": "queue-aa6fd.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:950009347999:android:7df9bbf6310b683ef6c7aa",
+        "android_client_info": {
+          "package_name": "com.example.flutter_application_in_queue_mac"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB0v9PDu-RApAXb__5AoMaiUj53NGmerxI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
