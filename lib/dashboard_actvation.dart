@@ -2,6 +2,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_application_in_queue_mac/admin_dash.dart';
 import 'package:flutter_application_in_queue_mac/rest_dash.dart';
 
@@ -14,16 +15,20 @@ class DashActivationPage extends StatefulWidget {
 
 class _DashActivationPageState extends State<DashActivationPage> {
   bool isAdminSelected = true;
-  bool isCodeNotEmpty = false;
   bool isChecking = false;
 
   final TextEditingController codeController = TextEditingController();
+  final TextEditingController emailController = TextEditingController();
+  final TextEditingController passwordController = TextEditingController();
+
   final _formKey = GlobalKey<FormState>();
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
 
   @override
   void dispose() {
     codeController.dispose();
+    emailController.dispose();
+    passwordController.dispose();
     super.dispose();
   }
 
@@ -31,40 +36,39 @@ class _DashActivationPageState extends State<DashActivationPage> {
     if (!_formKey.currentState!.validate()) return;
 
     setState(() => isChecking = true);
-    final entered = codeController.text.trim();
 
     try {
       if (isAdminSelected) {
-        final snap = await _firestore
-            .collection('activation_codes')
-            .doc('admin')
-            .get();
-
-        if (!snap.exists || snap.data()?['code'] == null) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('❌ لم يتم العثور على رمز تفعيل الأدمن'),
-            ),
+        // ✅ تسجيل دخول الأدمن عبر Firebase Auth
+        try {
+          final credential = await FirebaseAuth.instance
+              .signInWithEmailAndPassword(
+            email: emailController.text.trim(),
+            password: passwordController.text.trim(),
           );
-          return;
-        }
 
-        final String serverCode = snap.data()!['code'] as String;
-
-        if (entered == serverCode) {
+          // تحقق أن الحساب هو الأدمن
+          if (credential.user?.email == "admin@app.com") {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('✅ تم تسجيل دخول الأدمن بنجاح')),
+            );
+            Navigator.pushReplacement(
+              context,
+              MaterialPageRoute(builder: (_) => const adminNavigationPage()),
+            );
+          } else {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('❌ هذا الحساب ليس أدمن')),
+            );
+          }
+        } on FirebaseAuthException catch (e) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('✅ تم تفعيل حساب الأدمن بنجاح')),
-          );
-          Navigator.pushReplacement(
-            context,
-            MaterialPageRoute(builder: (_) => const adminNavigationPage()),
-          );
-        } else {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('❌ رمز التفعيل غير صحيح')),
+            SnackBar(content: Text('❌ خطأ في تسجيل الدخول: ${e.message}')),
           );
         }
       } else {
+        // ✅ المطعم يدخل بالكود زي ما هو
+        final entered = codeController.text.trim();
         final query = await _firestore
             .collection('restaurants')
             .where('password', isEqualTo: entered)
@@ -95,7 +99,7 @@ class _DashActivationPageState extends State<DashActivationPage> {
     } catch (e) {
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text('حدث خطأ أثناء التحقق: $e')));
+      ).showSnackBar(SnackBar(content: Text('حدث خطأ: $e')));
     } finally {
       if (mounted) setState(() => isChecking = false);
     }
@@ -108,7 +112,7 @@ class _DashActivationPageState extends State<DashActivationPage> {
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        backgroundColor: Color.fromARGB(255, 251, 250, 249),
+        backgroundColor: const Color.fromARGB(255, 251, 250, 249),
         body: SafeArea(
           child: LayoutBuilder(
             builder: (context, constraints) {
@@ -130,7 +134,7 @@ class _DashActivationPageState extends State<DashActivationPage> {
                         ),
                         const SizedBox(height: 50),
 
-                        // ✅ تبويب الأدمن/المطعم
+                        // ✅ تبويب الأدمن/المطعم (نفس الشكل)
                         Container(
                           decoration: BoxDecoration(
                             color: Colors.white,
@@ -142,12 +146,11 @@ class _DashActivationPageState extends State<DashActivationPage> {
                                 child: GestureDetector(
                                   onTap: () => setState(() {
                                     isAdminSelected = true;
-                                    _resetField();
                                   }),
                                   child: Container(
                                     decoration: BoxDecoration(
                                       color: isAdminSelected
-                                          ? Color(0xFF0E3B2E)
+                                          ? primary
                                           : Colors.white,
                                       borderRadius: BorderRadius.circular(30),
                                     ),
@@ -172,12 +175,11 @@ class _DashActivationPageState extends State<DashActivationPage> {
                                 child: GestureDetector(
                                   onTap: () => setState(() {
                                     isAdminSelected = false;
-                                    _resetField();
                                   }),
                                   child: Container(
                                     decoration: BoxDecoration(
                                       color: !isAdminSelected
-                                          ? Color(0xFF0E3B2E)
+                                          ? primary
                                           : Colors.white,
                                       borderRadius: BorderRadius.circular(30),
                                     ),
@@ -204,7 +206,7 @@ class _DashActivationPageState extends State<DashActivationPage> {
 
                         const SizedBox(height: 24),
 
-                        // ✅ فورم إدخال الكود
+                        // ✅ الفورم (نفس الـ UI، بس المحتوى يتغير حسب التبويب)
                         Form(
                           key: _formKey,
                           child: Column(
@@ -212,7 +214,7 @@ class _DashActivationPageState extends State<DashActivationPage> {
                             children: [
                               Text(
                                 isAdminSelected
-                                    ? 'ادخل رمز تفعيل الأدمن'
+                                    ? 'ادخل بيانات الأدمن'
                                     : 'ادخل رمز تفعيل المطعم',
                                 style: const TextStyle(
                                   fontFamily: 'Tajawal',
@@ -223,36 +225,47 @@ class _DashActivationPageState extends State<DashActivationPage> {
                               ),
                               const SizedBox(height: 10),
 
-                              TextFormField(
-                                controller: codeController,
-                                onChanged: (v) {
-                                  setState(
-                                    () => isCodeNotEmpty = v.trim().isNotEmpty,
-                                  );
-                                },
-                                validator: (v) {
-                                  if (v == null || v.trim().isEmpty) {
-                                    return 'يرجى إدخال رمز التفعيل';
-                                  }
-                                  return null;
-                                },
-                                decoration: _inputDecoration(
-                                  hint: '',
-                                  suffix: Icon(
-                                    isCodeNotEmpty
-                                        ? Icons.check_circle
-                                        : Icons.vpn_key,
-                                    color: primary,
+                              if (isAdminSelected) ...[
+                                TextFormField(
+                                  controller: emailController,
+                                  validator: (v) => v == null || v.isEmpty
+                                      ? 'يرجى إدخال البريد'
+                                      : null,
+                                  decoration: _inputDecoration(
+                                    hint: 'البريد الإلكتروني',
+                                    suffix: const Icon(Icons.email,
+                                        color: primary),
                                   ),
                                 ),
-                                style: _inputTextStyle(),
-                                textInputAction: TextInputAction.done,
-                                onFieldSubmitted: (_) => handleActivate(),
-                              ),
+                                const SizedBox(height: 16),
+                                TextFormField(
+                                  controller: passwordController,
+                                  obscureText: true,
+                                  validator: (v) => v == null || v.isEmpty
+                                      ? 'يرجى إدخال كلمة المرور'
+                                      : null,
+                                  decoration: _inputDecoration(
+                                    hint: 'كلمة المرور',
+                                    suffix: const Icon(Icons.lock,
+                                        color: primary),
+                                  ),
+                                ),
+                              ] else ...[
+                                TextFormField(
+                                  controller: codeController,
+                                  validator: (v) => v == null || v.isEmpty
+                                      ? 'يرجى إدخال رمز التفعيل'
+                                      : null,
+                                  decoration: _inputDecoration(
+                                    hint: 'رمز التفعيل',
+                                    suffix: const Icon(Icons.vpn_key,
+                                        color: primary),
+                                  ),
+                                ),
+                              ],
 
                               const SizedBox(height: 24),
 
-                              // ✅ زر التفعيل
                               SizedBox(
                                 width: double.infinity,
                                 child: ElevatedButton(
@@ -270,8 +283,8 @@ class _DashActivationPageState extends State<DashActivationPage> {
                                     isChecking
                                         ? 'جاري التحقق...'
                                         : (isAdminSelected
-                                              ? 'تفعيل الأدمن'
-                                              : 'تفعيل المطعم'),
+                                            ? 'تسجيل دخول الأدمن'
+                                            : 'تفعيل المطعم'),
                                     style: const TextStyle(
                                       color: Colors.white,
                                       fontFamily: 'Tajawal',
@@ -287,7 +300,7 @@ class _DashActivationPageState extends State<DashActivationPage> {
 
                         const Spacer(),
 
-                        // ✅ زر العودة أسفل يسار الصفحة
+                        // ✅ زر العودة زي ما هو
                         Align(
                           alignment: Alignment.bottomLeft,
                           child: IconButton(
@@ -297,7 +310,7 @@ class _DashActivationPageState extends State<DashActivationPage> {
                               size: 28,
                             ),
                             onPressed: () {
-                              Navigator.pop(context); // يرجع لصفحة تسجيل الدخول
+                              Navigator.pop(context);
                             },
                           ),
                         ),
@@ -315,11 +328,6 @@ class _DashActivationPageState extends State<DashActivationPage> {
     );
   }
 
-  void _resetField() {
-    codeController.clear();
-    isCodeNotEmpty = false;
-  }
-
   InputDecoration _inputDecoration({required String hint, Widget? suffix}) {
     return InputDecoration(
       hintText: hint,
@@ -335,14 +343,6 @@ class _DashActivationPageState extends State<DashActivationPage> {
         borderRadius: BorderRadius.circular(20),
         borderSide: BorderSide.none,
       ),
-    );
-  }
-
-  TextStyle _inputTextStyle() {
-    return const TextStyle(
-      fontSize: 18,
-      fontFamily: 'Tajawal',
-      fontWeight: FontWeight.bold,
     );
   }
 }

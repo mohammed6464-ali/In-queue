@@ -67,83 +67,111 @@ class _AddRestaurantPageState extends State<AddRestaurantPage> {
       });
     }
   }
-
-  Future<void> _saveRestaurant() async {
-    if (nameController.text.trim().isEmpty ||
-        emailController.text.trim().isEmpty ||
-        passwordController.text.trim().isEmpty ||
-        addressController.text.trim().isEmpty ||
-        mapsUrlController.text.trim().isEmpty ||
-        instagramController.text.trim().isEmpty) { // 👈 نتأكد إن إنستجرام كمان مش فاضي
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('يرجى ملء جميع الحقول المطلوبة')),
-      );
-      return;
-    }
-
-    setState(() => _isLoading = true);
-
-    try {
-      String imageUrl = _currentImageUrl ?? '';
-
-      if (_selectedImage != null) {
-        String fileName =
-            "restaurants/${DateTime.now().millisecondsSinceEpoch}.jpg";
-        final uploadTask = await storage.ref(fileName).putFile(_selectedImage!);
-        imageUrl = await uploadTask.ref.getDownloadURL();
-      }
-
-      if (widget.restaurantId == null) {
-        // إضافة مطعم جديد
-        await firestore.collection('restaurants').add({
-          'name': nameController.text.trim(),
-          'email': emailController.text.trim(),
-          'password': passwordController.text.trim(),
-          'address': addressController.text.trim(),
-          'mapsUrl': mapsUrlController.text.trim(),
-          'instagram': instagramController.text.trim(), // 👈 الحفظ
-          'image_url': imageUrl,
-          'created_at': FieldValue.serverTimestamp(),
-        });
-
-        await firestore.collection('activation_codes').doc('restaurant').set({
-          'code': passwordController.text.trim(),
-        });
-
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('✅ تم إضافة المطعم بنجاح')),
-        );
-      } else {
-        // تعديل مطعم موجود
-        await firestore.collection('restaurants').doc(widget.restaurantId).update({
-          'name': nameController.text.trim(),
-          'email': emailController.text.trim(),
-          'password': passwordController.text.trim(),
-          'address': addressController.text.trim(),
-          'mapsUrl': mapsUrlController.text.trim(),
-          'instagram': instagramController.text.trim(), // 👈 التحديث
-          'image_url': imageUrl,
-          'updated_at': FieldValue.serverTimestamp(),
-        });
-
-        await firestore.collection('activation_codes').doc('restaurant').set({
-          'code': passwordController.text.trim(),
-        });
-
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('✅ تم تعديل المطعم بنجاح')),
-        );
-      }
-
-      Navigator.pop(context);
-    } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('حدث خطأ: $e')),
-      );
-    } finally {
-      setState(() => _isLoading = false);
-    }
+Future<void> _saveRestaurant() async {
+  if (nameController.text.trim().isEmpty ||
+      emailController.text.trim().isEmpty ||
+      addressController.text.trim().isEmpty ||
+      mapsUrlController.text.trim().isEmpty ||
+      instagramController.text.trim().isEmpty ||
+      passwordController.text.trim().isEmpty) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('يرجى ملء جميع الحقول المطلوبة')),
+    );
+    return;
   }
+
+  setState(() => _isLoading = true);
+
+  try {
+    // ✅ check for duplicate password
+    final pass = passwordController.text.trim();
+
+    final existing = await firestore
+        .collection('restaurants')
+        .where('password', isEqualTo: pass)
+        .get();
+
+    // لو بيضيف جديد
+    if (widget.restaurantId == null) {
+      if (existing.docs.isNotEmpty) {
+        setState(() => _isLoading = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('⚠️ كلمة المرور مستخدمة بالفعل لمطعم آخر')),
+        );
+        return;
+      }
+    } else {
+      // لو بيعدل → لازم نتأكد إن الباسورد مش بتاع مطعم تاني غيره
+      if (existing.docs.any((doc) => doc.id != widget.restaurantId)) {
+        setState(() => _isLoading = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('⚠️ كلمة المرور مستخدمة بالفعل لمطعم آخر')),
+        );
+        return;
+      }
+    }
+
+    String imageUrl = _currentImageUrl ?? '';
+
+    if (_selectedImage != null) {
+      String fileName =
+          "restaurants/${DateTime.now().millisecondsSinceEpoch}.jpg";
+      final uploadTask = await storage.ref(fileName).putFile(_selectedImage!);
+      imageUrl = await uploadTask.ref.getDownloadURL();
+    }
+
+    if (widget.restaurantId == null) {
+      // إضافة مطعم جديد
+      await firestore.collection('restaurants').add({
+        'name': nameController.text.trim(),
+        'email': emailController.text.trim(),
+        'password': pass,
+        'address': addressController.text.trim(),
+        'mapsUrl': mapsUrlController.text.trim(),
+        'instagram': instagramController.text.trim(),
+        'image_url': imageUrl,
+        'created_at': FieldValue.serverTimestamp(),
+      });
+
+      await firestore.collection('activation_codes').doc('restaurant').set({
+        'code': pass,
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('✅ تم إضافة المطعم بنجاح')),
+      );
+    } else {
+      // تعديل مطعم موجود
+      await firestore.collection('restaurants').doc(widget.restaurantId).update({
+        'name': nameController.text.trim(),
+        'email': emailController.text.trim(),
+        'password': pass,
+        'address': addressController.text.trim(),
+        'mapsUrl': mapsUrlController.text.trim(),
+        'instagram': instagramController.text.trim(),
+        'image_url': imageUrl,
+        'updated_at': FieldValue.serverTimestamp(),
+      });
+
+      await firestore.collection('activation_codes').doc('restaurant').set({
+        'code': pass,
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('✅ تم تعديل المطعم بنجاح')),
+      );
+    }
+
+    Navigator.pop(context);
+  } catch (e) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('حدث خطأ: $e')),
+    );
+  } finally {
+    setState(() => _isLoading = false);
+  }
+}
+
 
   @override
   Widget build(BuildContext context) {
