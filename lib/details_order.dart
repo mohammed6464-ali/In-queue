@@ -3,6 +3,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter_application_in_queue_mac/app_navigation.dart';
 import 'package:flutter_application_in_queue_mac/bottom_navigation.dart';
 import 'package:provider/provider.dart';
 import 'package:flutter_application_in_queue_mac/language_provider.dart';
@@ -29,6 +30,32 @@ class OrderDetailsPage extends StatefulWidget {
 
 class _OrderDetailsPageState extends State<OrderDetailsPage> {
   bool _readyDialogShown = false;
+  bool _leaving = false;
+  bool _navigatedAway = false;
+
+  void _goHome() {
+    if (_navigatedAway) return;
+    _navigatedAway = true;
+
+    final navigator = appNavigatorKey.currentState;
+    if (navigator != null) {
+      navigator.pushAndRemoveUntil(
+        MaterialPageRoute(
+          builder: (_) => const MainNavigationPage(initialIndex: 0),
+        ),
+        (route) => false,
+      );
+      return;
+    }
+
+    if (!mounted) return;
+    Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
+      MaterialPageRoute(
+        builder: (_) => const MainNavigationPage(initialIndex: 0),
+      ),
+      (route) => false,
+    );
+  }
 
   String _fmtJoinTime(Timestamp? ts) {
     if (ts == null) return '';
@@ -40,7 +67,10 @@ class _OrderDetailsPageState extends State<OrderDetailsPage> {
     return '$mo/$dd  $hh:$mm';
   }
 
-  Future<void> _leaveQueue(BuildContext parentContext) async {
+  Future<void> _leaveQueue() async {
+    if (_leaving) return;
+    _leaving = true;
+
     try {
       final memberRef = FirebaseFirestore.instance
           .collection('restaurants')
@@ -59,6 +89,7 @@ class _OrderDetailsPageState extends State<OrderDetailsPage> {
         }
       }
 
+      await memberRef.update({'leftBy': 'user'}).catchError((_) {});
       await memberRef.delete().catchError((_) {});
       if (userIdFromMember != null && userIdFromMember.isNotEmpty) {
         final userJoinedRef = FirebaseFirestore.instance
@@ -68,27 +99,16 @@ class _OrderDetailsPageState extends State<OrderDetailsPage> {
             .doc(widget.restaurantId);
         await userJoinedRef.delete().catchError((_) {});
       }
-
-      if (parentContext.mounted) {
-        Navigator.of(parentContext, rootNavigator: true).pushAndRemoveUntil(
-          MaterialPageRoute(
-            builder: (_) => const MainNavigationPage(initialIndex: 0),
-          ),
-          (route) => false,
-        );
-      }
-    } catch (e) {
-      if (parentContext.mounted) {
-        ScaffoldMessenger.of(parentContext).showSnackBar(
-          SnackBar(content: Text('Error leaving queue: $e')),
-        );
-      }
+    } catch (_) {
+      // Still navigate home so the user is not stuck on a blank page.
+    } finally {
+      _goHome();
     }
   }
 
-  void _confirmLeaveQueue(BuildContext parentContext, bool isArabic) {
+  void _confirmLeaveQueue(bool isArabic) {
     showDialog(
-      context: parentContext,
+      context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text(
           isArabic ? 'تأكيد الخروج' : 'Confirm Exit',
@@ -111,7 +131,7 @@ class _OrderDetailsPageState extends State<OrderDetailsPage> {
           ElevatedButton(
             onPressed: () async {
               Navigator.of(dialogContext).pop();
-              await _leaveQueue(parentContext);
+              await _leaveQueue();
             },
             style: ElevatedButton.styleFrom(
               backgroundColor: _primary,
@@ -259,13 +279,10 @@ class _OrderDetailsPageState extends State<OrderDetailsPage> {
                   );
                 }
                 if (!membersSnap.hasData || membersSnap.data!.docs.isEmpty) {
-                  return Center(
-                    child: Text(
-                      isArabic
-                          ? 'لا يوجد أعضاء في الطابور'
-                          : 'No members in queue',
-                    ),
-                  );
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (!_leaving && !_navigatedAway) _goHome();
+                  });
+                  return const SizedBox.shrink();
                 }
 
                 final membersDocs = membersSnap.data!.docs;
@@ -273,13 +290,10 @@ class _OrderDetailsPageState extends State<OrderDetailsPage> {
                     membersDocs.indexWhere((doc) => doc.id == widget.memberId);
 
                 if (index == -1) {
-                  return Center(
-                    child: Text(
-                      isArabic
-                          ? 'لم يتم العثور على العضو في الطابور'
-                          : 'Member not found in queue',
-                    ),
-                  );
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (!_leaving && !_navigatedAway) _goHome();
+                  });
+                  return const SizedBox.shrink();
                 }
 
                 final position = index + 1;
@@ -384,8 +398,9 @@ class _OrderDetailsPageState extends State<OrderDetailsPage> {
                         SizedBox(
                           width: double.infinity,
                           child: ElevatedButton(
-                            onPressed: () =>
-                                _confirmLeaveQueue(context, isArabic),
+                            onPressed: _leaving
+                                ? null
+                                : () => _confirmLeaveQueue(isArabic),
                             style: ElevatedButton.styleFrom(
                               backgroundColor: _primary,
                               elevation: 0,

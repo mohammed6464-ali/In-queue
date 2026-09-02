@@ -18,7 +18,11 @@ import 'package:intl_phone_field/phone_number.dart';
 /// ============== صفحة تسجيل الدخول/التسجيل =======
 /// ===============================================
 class SignInPage extends StatefulWidget {
-  const SignInPage({super.key});
+  const SignInPage({super.key, this.returnToPrevious = false});
+
+  /// When true, pop back to the previous screen after successful auth
+  /// instead of replacing the navigation stack with the home page.
+  final bool returnToPrevious;
 
   @override
   State<SignInPage> createState() => _SignInPageState();
@@ -104,12 +108,16 @@ class _SignInPageState extends State<SignInPage> {
           _toast(
             isArabic ? '✅ تم تسجيل الدخول بنجاح' : '✅ Logged in successfully',
           );
-          Navigator.pushReplacement(
-            context,
-            MaterialPageRoute(
-              builder: (_) => const MainNavigationPage(initialIndex: 0),
-            ),
-          );
+          if (widget.returnToPrevious) {
+            Navigator.pop(context, true);
+          } else {
+            Navigator.pushReplacement(
+              context,
+              MaterialPageRoute(
+                builder: (_) => const MainNavigationPage(initialIndex: 0),
+              ),
+            );
+          }
         } else {
           // ✅ تحقق من الموافقة على الشروط
           if (!_agreeToTerms) {
@@ -161,12 +169,16 @@ class _SignInPageState extends State<SignInPage> {
                 : '✅ Account created successfully',
           );
 
-          Navigator.pushReplacement(
-            context,
-            MaterialPageRoute(
-              builder: (_) => const MainNavigationPage(initialIndex: 0),
-            ),
-          );
+          if (widget.returnToPrevious) {
+            Navigator.pop(context, true);
+          } else {
+            Navigator.pushReplacement(
+              context,
+              MaterialPageRoute(
+                builder: (_) => const MainNavigationPage(initialIndex: 0),
+              ),
+            );
+          }
         }
       } on FirebaseAuthException catch (e) {
         String message = isArabic ? 'حدث خطأ ما' : 'An error occurred';

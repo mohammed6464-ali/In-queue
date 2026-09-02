@@ -1,0 +1,16 @@
+{
+  "name": "in-queue-functions",
+  "description": "Event-based FCM notifications for queue system",
+  "engines": {
+    "node": "20"
+  },
+  "main": "index.js",
+  "scripts": {
+    "lint": "echo \"No lint configured\""
+  },
+  "dependencies": {
+    "firebase-admin": "^12.7.0",
+    "firebase-functions": "^5.1.1"
+  },
+  "private": true
+}

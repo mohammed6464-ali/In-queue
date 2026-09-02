@@ -1,14 +1,23 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:provider/provider.dart' as prov;
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter_application_in_queue_mac/app_navigation.dart';
+import 'package:flutter_application_in_queue_mac/firebase_options.dart';
+import 'package:flutter_application_in_queue_mac/services/notification_service.dart';
 import 'language_provider.dart';
 import 'translation_service.dart';
 import 'welcome_page.dart';
 
-void main() async {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Firebase.initializeApp();
+  await Firebase.initializeApp(
+    options: DefaultFirebaseOptions.currentPlatform,
+  );
+  // Wait until persisted auth session is restored before building UI.
+  await FirebaseAuth.instance.authStateChanges().first;
+  await NotificationService.instance.init();
   runApp(
     ProviderScope(
       child: prov.ChangeNotifierProvider(
@@ -27,6 +36,7 @@ class InQueue extends StatelessWidget {
     final langProvider = prov.Provider.of<LanguageProvider>(context);
 
     return MaterialApp(
+      navigatorKey: appNavigatorKey,
       locale: langProvider.locale,
       supportedLocales: TranslationService.supportedLocales,
       localizationsDelegates: TranslationService.localizationsDelegates,

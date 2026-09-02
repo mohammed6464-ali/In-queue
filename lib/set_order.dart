@@ -1,15 +1,16 @@
 // ignore_for_file: unused_local_variable
 
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_application_in_queue_mac/bottom_navigation.dart';
+import 'package:flutter_application_in_queue_mac/details_order.dart';
 import 'package:flutter_application_in_queue_mac/sign_in_register.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:provider/provider.dart';
 import 'package:flutter_application_in_queue_mac/language_provider.dart';
 import 'package:flutter_application_in_queue_mac/repositories/queue_repository.dart';
 import 'package:flutter_application_in_queue_mac/repositories/restaurant_repository.dart';
+import 'package:flutter_application_in_queue_mac/services/auth_service.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 const _primary = Color(0xFF0E3B2E);
@@ -66,7 +67,7 @@ class _SetOrderState extends State<SetOrder> {
   }
 
   Future<void> _checkIfJoined() async {
-    final user = FirebaseAuth.instance.currentUser;
+    final user = AuthService.instance.currentUser;
     if (user == null) return;
 
     try {
@@ -98,8 +99,9 @@ class _SetOrderState extends State<SetOrder> {
   Future<void> _startJoinFlow() async {
     final int? size = await _showPartySizeDialog();
     if (size == null) return;
-    await _joinQueue(partySize: size);
-    if (!mounted) return;
+
+    final joined = await _joinQueue(partySize: size);
+    if (!mounted || !joined) return;
     _showSuccessDialog();
   }
 
@@ -201,9 +203,9 @@ class _SetOrderState extends State<SetOrder> {
     );
   }
 
-  Future<void> _joinQueue({required int partySize}) async {
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null) return;
+  Future<bool> _joinQueue({required int partySize}) async {
+    final user = AuthService.instance.currentUser;
+    if (user == null) return false;
 
     setState(() => _isJoining = true);
 
@@ -216,9 +218,9 @@ class _SetOrderState extends State<SetOrder> {
 
       final existsSnap = await memberRef.get();
       if (existsSnap.exists) {
-        if (!mounted) return;
+        if (!mounted) return false;
         setState(() => _alreadyJoined = true);
-        return;
+        return true;
       }
 
       final position = _queueGroupCount + 1;
@@ -239,6 +241,22 @@ class _SetOrderState extends State<SetOrder> {
           _queueGroupCount += 1;
         });
       }
+      return true;
+    } on FirebaseException {
+      if (mounted) {
+        final lang = context.read<LanguageProvider>().isArabic;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              lang
+                  ? 'تعذّر الانضمام للطابور. حاول مرة أخرى.'
+                  : 'Could not join the queue. Please try again.',
+              style: const TextStyle(fontFamily: 'Tajawal'),
+            ),
+          ),
+        );
+      }
+      return false;
     } finally {
       if (mounted) setState(() => _isJoining = false);
     }
@@ -252,7 +270,7 @@ class _SetOrderState extends State<SetOrder> {
   ({int position, int ahead}) _queueStatsFromDocs(
     List<QueryDocumentSnapshot<Map<String, dynamic>>> docs,
   ) {
-    final user = FirebaseAuth.instance.currentUser;
+    final user = AuthService.instance.currentUser;
     if (user == null) {
       final previewPosition = _queueGroupCount + 1;
       return (position: previewPosition, ahead: _queueGroupCount);
@@ -304,10 +322,16 @@ class _SetOrderState extends State<SetOrder> {
                   ),
                 ),
                 onPressed: () {
+                  final user = AuthService.instance.currentUser;
+                  Navigator.pop(context);
+                  if (user == null) return;
                   Navigator.pushAndRemoveUntil(
                     context,
                     MaterialPageRoute(
-                      builder: (_) => MainNavigationPage(initialIndex: 0),
+                      builder: (_) => OrderDetailsPage(
+                        restaurantId: widget.restaurantId,
+                        memberId: user.uid,
+                      ),
                     ),
                     (route) => false,
                   );
@@ -337,9 +361,9 @@ class _SetOrderState extends State<SetOrder> {
     }
   }
 
-  void _showLoginDialog() {
+  Future<void> _promptLoginAndJoin() async {
     final lang = context.read<LanguageProvider>().isArabic;
-    showDialog(
+    final shouldLogin = await showDialog<bool>(
       context: context,
       builder: (ctx) {
         return AlertDialog(
@@ -352,7 +376,7 @@ class _SetOrderState extends State<SetOrder> {
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(ctx),
+              onPressed: () => Navigator.pop(ctx, false),
               child: Text(
                 lang ? 'إلغاء' : 'Cancel',
                 style: const TextStyle(color: Colors.red),
@@ -363,19 +387,30 @@ class _SetOrderState extends State<SetOrder> {
                 backgroundColor: _primary,
                 foregroundColor: Colors.white,
               ),
-              onPressed: () {
-                Navigator.pop(ctx);
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const SignInPage()),
-                );
-              },
+              onPressed: () => Navigator.pop(ctx, true),
               child: Text(lang ? 'تسجيل الدخول' : 'Sign in'),
             ),
           ],
         );
       },
     );
+
+    if (shouldLogin != true || !mounted) return;
+
+    final loggedIn = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const SignInPage(returnToPrevious: true),
+      ),
+    );
+
+    if (loggedIn == true && mounted) {
+      await _startJoinFlow();
+    }
+  }
+
+  void _showLoginDialog() {
+    _promptLoginAndJoin();
   }
 
   @override
@@ -648,7 +683,7 @@ class _SetOrderState extends State<SetOrder> {
                                     ? null
                                     : () {
                                         final user =
-                                            FirebaseAuth.instance.currentUser;
+                                            AuthService.instance.currentUser;
                                         if (user == null) {
                                           _showLoginDialog();
                                         } else {

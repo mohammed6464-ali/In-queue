@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_application_in_queue_mac/contect_us.dart';
 import 'package:flutter_application_in_queue_mac/services/auth_service.dart';
+import 'package:flutter_application_in_queue_mac/services/notification_service.dart';
 import 'package:flutter_application_in_queue_mac/repositories/user_repository.dart';
 import 'package:flutter_application_in_queue_mac/edit_profile.dart';
 import 'package:flutter_application_in_queue_mac/faq.dart';
@@ -159,6 +160,7 @@ class SettingsPage extends StatelessWidget {
                       );
                     } else {
                       try {
+                        await NotificationService.instance.clearTokenForSignOut();
                         await AuthService.instance.signOut();
                       } catch (_) {}
                       if (!context.mounted) return;
