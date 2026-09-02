@@ -2,6 +2,7 @@
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_application_in_queue_mac/app_navigation.dart';
 import 'package:flutter_application_in_queue_mac/bottom_navigation.dart';
 import 'package:flutter_application_in_queue_mac/details_order.dart';
 import 'package:flutter_application_in_queue_mac/sign_in_register.dart';
@@ -323,17 +324,43 @@ class _SetOrderState extends State<SetOrder> {
                 ),
                 onPressed: () {
                   final user = AuthService.instance.currentUser;
-                  Navigator.pop(context);
-                  if (user == null) return;
-                  Navigator.pushAndRemoveUntil(
-                    context,
+                  Navigator.pop(context); // close dialog
+                  if (user == null || !mounted) return;
+
+                  final navigator = appNavigatorKey.currentState;
+                  if (navigator != null) {
+                    navigator.pushAndRemoveUntil(
+                      MaterialPageRoute(
+                        builder: (_) =>
+                            const MainNavigationPage(initialIndex: 0),
+                      ),
+                      (route) => false,
+                    );
+                    navigator.push(
+                      MaterialPageRoute(
+                        builder: (_) => OrderDetailsPage(
+                          restaurantId: widget.restaurantId,
+                          memberId: user.uid,
+                        ),
+                      ),
+                    );
+                    return;
+                  }
+
+                  Navigator.of(context).pushAndRemoveUntil(
+                    MaterialPageRoute(
+                      builder: (_) =>
+                          const MainNavigationPage(initialIndex: 0),
+                    ),
+                    (route) => false,
+                  );
+                  Navigator.of(context).push(
                     MaterialPageRoute(
                       builder: (_) => OrderDetailsPage(
                         restaurantId: widget.restaurantId,
                         memberId: user.uid,
                       ),
                     ),
-                    (route) => false,
                   );
                 },
                 child: Text(lang ? 'موافق' : 'OK'),

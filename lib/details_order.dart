@@ -326,7 +326,13 @@ class _OrderDetailsPageState extends State<OrderDetailsPage> {
                         Row(
                           children: [
                             IconButton(
-                              onPressed: () => Navigator.pop(context),
+                              onPressed: () {
+                                if (Navigator.canPop(context)) {
+                                  Navigator.pop(context);
+                                } else {
+                                  _goHome();
+                                }
+                              },
                               icon: Icon(
                                 isArabic
                                     ? Icons.arrow_forward_ios_rounded
