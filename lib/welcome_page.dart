@@ -34,9 +34,8 @@ class WelcomePage extends StatelessWidget {
                     // اللوجو — استبدل المسار بصورتك
                     // ضع صورتك مثلاً assets/in_queue_logo.png
                     Image.asset(
-                      'assets/img/logo_wel.png',
-                      height:
-                          (theme.textTheme.displaySmall?.fontSize ?? 36) * 3.3,
+                      'assets/img/in_queue_logo_white.png',
+                      height: 72,
                       fit: BoxFit.contain,
                     ),
                     const SizedBox(height: 28),

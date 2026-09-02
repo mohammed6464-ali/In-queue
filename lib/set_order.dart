@@ -797,53 +797,7 @@ class _SetOrderState extends State<SetOrder> {
                     SliverToBoxAdapter(
                       child: Padding(
                         padding: const EdgeInsets.all(16),
-                        child: Container(
-                          padding: const EdgeInsets.all(14),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFF3F0E8),
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Icon(
-                                Icons.info_outline,
-                                color: _primary,
-                                size: 22,
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      lang
-                                          ? 'معلومات مهمة'
-                                          : 'Important information',
-                                      style: const TextStyle(
-                                        fontFamily: 'Tajawal',
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 14,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      lang
-                                          ? 'عند استلام إشعار طاولتك جاهزة، سيتم حجز الطاولة لمدة 10 دقائق فقط. في حال عدم الحضور، سيتم منح دورك للعميل التالي.'
-                                          : 'When you receive a notification that your table is ready, the table will be held for 10 minutes only. If you do not arrive, your turn will be given to the next customer.',
-                                      style: const TextStyle(
-                                        fontFamily: 'Tajawal',
-                                        fontSize: 12,
-                                        color: _textSecondary,
-                                        height: 1.4,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
+                        child: _ImportantInfoBox(lang: lang),
                       ),
                     ),
                   ],
@@ -951,6 +905,133 @@ class _StatColumn extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _ImportantInfoBox extends StatelessWidget {
+  final bool lang;
+
+  const _ImportantInfoBox({required this.lang});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE8EDE9)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.04),
+            blurRadius: 12,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: const BoxDecoration(
+              color: Color(0xFFE8F5EE),
+              borderRadius: BorderRadius.vertical(top: Radius.circular(15)),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    color: _primary.withValues(alpha: 0.12),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(
+                    Icons.info_outline_rounded,
+                    color: _primary,
+                    size: 18,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Text(
+                  lang ? 'معلومات مهمة' : 'Important information',
+                  style: const TextStyle(
+                    fontFamily: 'Tajawal',
+                    fontWeight: FontWeight.bold,
+                    fontSize: 15,
+                    color: _primary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+            child: Column(
+              children: [
+                _InfoPoint(
+                  icon: Icons.near_me_outlined,
+                  text: lang
+                      ? 'يرجى التواجد بالقرب من المطعم عند انضمامك للطابور.'
+                      : 'Please stay near the restaurant when you join the queue.',
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: Divider(
+                    height: 1,
+                    color: Colors.grey.shade200,
+                  ),
+                ),
+                _InfoPoint(
+                  icon: Icons.schedule_outlined,
+                  text: lang
+                      ? 'عند استلام إشعار طاولتك جاهزة، سيتم حجز الطاولة لمدة 10 دقائق فقط. في حال عدم الحضور، سيتم منح دورك للعميل التالي.'
+                      : 'When you receive a notification that your table is ready, the table will be held for 10 minutes only. If you do not arrive, your turn will be given to the next customer.',
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _InfoPoint extends StatelessWidget {
+  final IconData icon;
+  final String text;
+
+  const _InfoPoint({required this.icon, required this.text});
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: 28,
+          height: 28,
+          margin: const EdgeInsets.only(top: 1),
+          decoration: BoxDecoration(
+            color: const Color(0xFFF4F4F2),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Icon(icon, size: 16, color: _primary),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(
+            text,
+            style: const TextStyle(
+              fontFamily: 'Tajawal',
+              fontSize: 13,
+              color: Color(0xFF4A4A4A),
+              height: 1.5,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

@@ -246,7 +246,7 @@ class _ProfileContent extends StatelessWidget {
     return Column(
       children: [
         Image.asset(
-          'assets/img/new_logo.png',
+          'assets/img/in_queue_logo.png',
           width: 100,
           height: 100,
           fit: BoxFit.contain,

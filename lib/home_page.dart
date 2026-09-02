@@ -243,7 +243,7 @@ class _HomePageState extends State<HomePage> {
                     ),
                     const Spacer(),
                     Image.asset(
-                      'assets/img/new_logo.png',
+                      'assets/img/in_queue_logo.png',
                       width: 56,
                       height: 56,
                       fit: BoxFit.contain,
