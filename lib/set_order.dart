@@ -1,6 +1,5 @@
 // ignore_for_file: unused_local_variable
 
-import 'dart:async'; // 👈 للتايمر
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -9,7 +8,14 @@ import 'package:flutter_application_in_queue_mac/sign_in_register.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:provider/provider.dart';
 import 'package:flutter_application_in_queue_mac/language_provider.dart';
-import 'package:url_launcher/url_launcher.dart'; // 👈 لفتح الرابط
+import 'package:flutter_application_in_queue_mac/repositories/queue_repository.dart';
+import 'package:flutter_application_in_queue_mac/repositories/restaurant_repository.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+const _primary = Color(0xFF0E3B2E);
+const _background = Color(0xFFFCFBF5);
+const _textSecondary = Color(0xFF707070);
+const _minutesPerCustomer = 5;
 
 class SetOrder extends StatefulWidget {
   final String restaurantId;
@@ -35,38 +41,27 @@ class _SetOrderState extends State<SetOrder> {
   bool _alreadyJoined = false;
   int _queueGroupCount = 0;
   String? _instagramUrl;
-
-  Timer? _ticker;
-  Duration _remaining = Duration.zero;
-  bool _hasPersonalETA = false;
+  String _address = '';
+  String _mapsUrl = '';
 
   @override
   void initState() {
     super.initState();
     _getQueueGroupCount();
     _checkIfJoined();
-    _loadInstagramUrl();
+    _loadRestaurantDetails();
   }
 
   @override
   void dispose() {
-    _ticker?.cancel();
     super.dispose();
   }
 
   Future<void> _getQueueGroupCount() async {
     try {
-      final snapshot = await FirebaseFirestore.instance
-          .collection('restaurants')
-          .doc(widget.restaurantId)
-          .collection('members')
-          .get();
-
-      if (mounted) {
-        setState(() {
-          _queueGroupCount = snapshot.docs.length;
-        });
-      }
+      final count =
+          await QueueRepository.instance.getMemberCount(widget.restaurantId);
+      if (mounted) setState(() => _queueGroupCount = count);
     } catch (_) {}
   }
 
@@ -75,57 +70,26 @@ class _SetOrderState extends State<SetOrder> {
     if (user == null) return;
 
     try {
-      final joinDoc = await FirebaseFirestore.instance
-          .collection('restaurants')
-          .doc(widget.restaurantId)
-          .collection('members')
-          .doc(user.uid)
-          .get();
+      final joinDoc = await QueueRepository.instance.getMemberDoc(
+        widget.restaurantId,
+        user.uid,
+      );
 
       if (!mounted) return;
-      _alreadyJoined = joinDoc.exists;
-      setState(() {});
-
-      if (joinDoc.exists) {
-        final data = joinDoc.data();
-        if (data != null && data['expectedReadyAt'] is Timestamp) {
-          final ts = (data['expectedReadyAt'] as Timestamp).toDate();
-          _startCountdownFrom(ts);
-        }
-      }
+      setState(() => _alreadyJoined = joinDoc.exists);
     } catch (_) {}
   }
 
-  void _startCountdownFrom(DateTime expectedReadyAt) {
-    _ticker?.cancel();
-    _hasPersonalETA = true;
-
-    void tick() {
-      final now = DateTime.now();
-      final diff = expectedReadyAt.difference(now);
-      if (diff.isNegative) {
-        _remaining = Duration.zero;
-        _ticker?.cancel();
-      } else {
-        _remaining = diff;
-      }
-      if (mounted) setState(() {});
-    }
-
-    tick();
-    _ticker = Timer.periodic(const Duration(seconds: 1), (_) => tick());
-  }
-
-  Future<void> _loadInstagramUrl() async {
+  Future<void> _loadRestaurantDetails() async {
     try {
-      final doc = await FirebaseFirestore.instance
-          .collection('restaurants')
-          .doc(widget.restaurantId)
-          .get();
-      if (doc.exists) {
+      final doc =
+          await RestaurantRepository.instance.getRestaurant(widget.restaurantId);
+      if (doc.exists && mounted) {
         final data = doc.data() ?? {};
         setState(() {
-          _instagramUrl = data['instagram'] ?? '';
+          _instagramUrl = (data['instagram'] ?? '').toString();
+          _address = (data['address'] ?? '').toString();
+          _mapsUrl = (data['mapsUrl'] ?? '').toString();
         });
       }
     } catch (_) {}
@@ -142,7 +106,6 @@ class _SetOrderState extends State<SetOrder> {
   Future<int?> _showPartySizeDialog() async {
     final lang = context.read<LanguageProvider>().isArabic;
     int partySize = 1;
-    final primary = Color(0xFF0E3B2E);
 
     return showDialog<int>(
       context: context,
@@ -182,18 +145,12 @@ class _SetOrderState extends State<SetOrder> {
                         },
                         icon: const Icon(Icons.remove_circle_outline),
                       ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 18,
-                          vertical: 8,
-                        ),
-                        child: Text(
-                          '$partySize',
-                          style: const TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
-                            fontFamily: 'Tajawal',
-                          ),
+                      Text(
+                        '$partySize',
+                        style: const TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                          fontFamily: 'Tajawal',
                         ),
                       ),
                       IconButton(
@@ -204,7 +161,6 @@ class _SetOrderState extends State<SetOrder> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 8),
                   Text(
                     lang ? 'الحد الأقصى 12 شخص' : 'Max 12 people',
                     style: const TextStyle(
@@ -220,15 +176,12 @@ class _SetOrderState extends State<SetOrder> {
                   onPressed: () => Navigator.pop(ctx, null),
                   child: Text(
                     lang ? 'إلغاء' : 'Cancel',
-                    style: const TextStyle(
-                      fontFamily: 'Tajawal',
-                      color: Colors.red,
-                    ),
+                    style: const TextStyle(fontFamily: 'Tajawal', color: Colors.red),
                   ),
                 ),
                 ElevatedButton(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: primary,
+                    backgroundColor: _primary,
                     foregroundColor: Colors.white,
                   ),
                   onPressed: () => Navigator.pop(ctx, partySize),
@@ -265,20 +218,11 @@ class _SetOrderState extends State<SetOrder> {
       if (existsSnap.exists) {
         if (!mounted) return;
         setState(() => _alreadyJoined = true);
-
-        final old = existsSnap.data();
-        if (old != null && old['expectedReadyAt'] is Timestamp) {
-          final ts = (old['expectedReadyAt'] as Timestamp).toDate();
-          _startCountdownFrom(ts);
-        }
         return;
       }
 
-      final settings = await _getWaitSettings();
-      final base = settings['base']!;
-      final inc = settings['inc']!;
       final position = _queueGroupCount + 1;
-      final expectedMinutes = _calcExpectedWait(position, base, inc);
+      final expectedMinutes = _expectedWaitMinutes(position - 1);
       final expectedAt = DateTime.now().add(Duration(minutes: expectedMinutes));
 
       await memberRef.set({
@@ -286,9 +230,7 @@ class _SetOrderState extends State<SetOrder> {
         'partySize': partySize,
         'status': 'waiting',
         'joinedAt': FieldValue.serverTimestamp(),
-        'expectedReadyAt': Timestamp.fromDate(
-          expectedAt,
-        ), // 👈 نخزن وقت النهاية
+        'expectedReadyAt': Timestamp.fromDate(expectedAt),
       });
 
       if (mounted) {
@@ -297,32 +239,33 @@ class _SetOrderState extends State<SetOrder> {
           _queueGroupCount += 1;
         });
       }
-
-      _startCountdownFrom(expectedAt);
     } finally {
       if (mounted) setState(() => _isJoining = false);
     }
   }
 
-  Future<Map<String, int>> _getWaitSettings() async {
-    try {
-      final doc = await FirebaseFirestore.instance
-          .collection('restaurants')
-          .doc(widget.restaurantId)
-          .get();
-
-      final data = doc.data() ?? {};
-      final base = (data['baseWaitMinutes'] ?? 2) as int;
-      final inc = (data['incrementWaitMinutes'] ?? 3) as int;
-      return {'base': base, 'inc': inc};
-    } catch (_) {
-      return {'base': 2, 'inc': 3};
-    }
+  int _expectedWaitMinutes(int peopleAhead) {
+    if (peopleAhead <= 0) return 0;
+    return peopleAhead * _minutesPerCustomer;
   }
 
-  int _calcExpectedWait(int positionInQueue, int base, int inc) {
-    if (positionInQueue <= 0) return 0;
-    return base + (positionInQueue - 1) * inc;
+  ({int position, int ahead}) _queueStatsFromDocs(
+    List<QueryDocumentSnapshot<Map<String, dynamic>>> docs,
+  ) {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      final previewPosition = _queueGroupCount + 1;
+      return (position: previewPosition, ahead: _queueGroupCount);
+    }
+
+    final index = docs.indexWhere((d) => d.id == user.uid);
+    if (index == -1) {
+      final previewPosition = docs.length + 1;
+      return (position: previewPosition, ahead: docs.length);
+    }
+
+    final position = index + 1;
+    return (position: position, ahead: position - 1);
   }
 
   void _showSuccessDialog() {
@@ -342,8 +285,8 @@ class _SetOrderState extends State<SetOrder> {
               const SizedBox(height: 16),
               Text(
                 lang
-                    ? "تم الانضمام للطابور بنجاح 🎉"
-                    : "Successfully joined the queue 🎉",
+                    ? 'تم الانضمام للطابور بنجاح 🎉'
+                    : 'Successfully joined the queue 🎉',
                 textAlign: TextAlign.center,
                 style: const TextStyle(
                   fontFamily: 'Tajawal',
@@ -354,7 +297,7 @@ class _SetOrderState extends State<SetOrder> {
               const SizedBox(height: 20),
               ElevatedButton(
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: Color(0xFF0E3B2E),
+                  backgroundColor: _primary,
                   foregroundColor: Colors.white,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
@@ -369,7 +312,7 @@ class _SetOrderState extends State<SetOrder> {
                     (route) => false,
                   );
                 },
-                child: Text(lang ? "موافق" : "OK"),
+                child: Text(lang ? 'موافق' : 'OK'),
               ),
             ],
           ),
@@ -386,333 +329,685 @@ class _SetOrderState extends State<SetOrder> {
     }
   }
 
+  Future<void> _openMaps() async {
+    if (_mapsUrl.isEmpty) return;
+    final uri = Uri.parse(_mapsUrl);
+    if (await canLaunchUrl(uri)) {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    }
+  }
+
+  void _showLoginDialog() {
+    final lang = context.read<LanguageProvider>().isArabic;
+    showDialog(
+      context: context,
+      builder: (ctx) {
+        return AlertDialog(
+          backgroundColor: Colors.white,
+          title: Text(lang ? 'تنبيه' : 'Alert'),
+          content: Text(
+            lang
+                ? 'من فضلك قم بتسجيل الدخول أولاً للانضمام للطابور.'
+                : 'Please log in first to join the queue.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: Text(
+                lang ? 'إلغاء' : 'Cancel',
+                style: const TextStyle(color: Colors.red),
+              ),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: _primary,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () {
+                Navigator.pop(ctx);
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const SignInPage()),
+                );
+              },
+              child: Text(lang ? 'تسجيل الدخول' : 'Sign in'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final lang = context.watch<LanguageProvider>().isArabic;
-    const primary = Color(0xFF0E3B2E);
-
-    String _formatPersonalRemaining() {
-      final mins = _remaining.isNegative
-          ? 0
-          : (_remaining.inSeconds + 59) ~/ 60;
-      return mins.toString();
-    }
 
     return Directionality(
       textDirection: lang ? TextDirection.rtl : TextDirection.ltr,
       child: Scaffold(
-        backgroundColor: const Color.fromARGB(255, 251, 250, 249),
-        appBar: AppBar(
-          backgroundColor: const Color.fromARGB(255, 251, 250, 249),
-          elevation: 0,
-          centerTitle: true,
-          title: Text(
-            lang ? 'تسجيل في قائمة الانتظار' : 'Join the Queue',
-            style: const TextStyle(
-              fontFamily: 'Tajawal',
-              fontWeight: FontWeight.bold,
-              color: primary,
-            ),
-          ),
-          leading: IconButton(
-            icon: const Icon(Icons.arrow_back_ios_new, color: primary),
-            onPressed: () {
-              Navigator.pushAndRemoveUntil(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => MainNavigationPage(initialIndex: 0),
-                ),
-                (route) => false,
-              );
-            },
-          ),
-        ),
-        body: FutureBuilder<Map<String, int>>(
-          future: _getWaitSettings(),
-          builder: (context, settingsSnap) {
-            if (!settingsSnap.hasData) {
-              return const Center(child: CircularProgressIndicator());
-            }
+        backgroundColor: _background,
+        body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+          stream: QueueRepository.instance.watchMembers(widget.restaurantId),
+          builder: (context, membersSnap) {
+            final docs = membersSnap.data?.docs ?? [];
+            final stats = _queueStatsFromDocs(docs);
+            final expectedWaitMinutes = _expectedWaitMinutes(stats.ahead);
 
-            final base = settingsSnap.data!['base']!;
-            final inc = settingsSnap.data!['inc']!;
-            final expectedWaitGeneral = _calcExpectedWait(
-              _queueGroupCount,
-              base,
-              inc,
-            );
-
-            return SingleChildScrollView(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    Card(
-                      elevation: 0,
-                      color: Colors.white.withOpacity(0.0),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      clipBehavior: Clip.antiAlias,
-                      child: Container(
-                        height: 190,
-                        width: double.infinity,
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(16),
-                          image: widget.imageUrl.isEmpty
-                              ? null
-                              : DecorationImage(
-                                  image: NetworkImage(widget.imageUrl),
-                                  fit: BoxFit.cover,
-                                ),
-                        ),
-                        alignment: Alignment.center,
-                        child: widget.imageUrl.isEmpty
-                            ? Text(
-                                lang ? 'لا توجد صورة' : 'No image available',
-                                style: const TextStyle(fontFamily: 'Tajawal'),
-                              )
-                            : null,
-                      ),
-                    ),
-                    const SizedBox(height: 18),
-                    Text(
-                      widget.restaurantName,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        fontFamily: 'Tajawal',
-                        fontSize: 22,
-                        fontWeight: FontWeight.bold,
-                        color: Color(0xFF2F2F2F),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    RichText(
-                      textAlign: TextAlign.center,
-                      text: TextSpan(
-                        style: const TextStyle(
-                          fontFamily: 'Tajawal',
-                          fontSize: 16,
-                        ),
+            return CustomScrollView(
+                  slivers: [
+                    SliverToBoxAdapter(
+                      child: Stack(
+                        clipBehavior: Clip.none,
                         children: [
-                          TextSpan(
-                            text: widget.isQueueOpen
-                                ? (lang
-                                      ? 'الطابور مفتوح الآن'
-                                      : 'Queue is open now')
-                                : (lang ? 'الطابور مغلق' : 'Queue is closed'),
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              color: widget.isQueueOpen
-                                  ? Colors.green
-                                  : Colors.red,
+                          SizedBox(
+                            height: 220,
+                            width: double.infinity,
+                            child: widget.imageUrl.isEmpty
+                                ? Container(color: Colors.grey.shade300)
+                                : Image.network(
+                                    widget.imageUrl,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (_, __, ___) => Container(
+                                      color: Colors.grey.shade300,
+                                      child: const Icon(Icons.image_not_supported),
+                                    ),
+                                  ),
+                          ),
+                          Positioned(
+                            top: MediaQuery.of(context).padding.top + 8,
+                            right: 16,
+                            child: _CircleIconButton(
+                              icon: Icons.arrow_back_ios_new,
+                              onTap: () {
+                                Navigator.pushAndRemoveUntil(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) =>
+                                        MainNavigationPage(initialIndex: 0),
+                                  ),
+                                  (route) => false,
+                                );
+                              },
                             ),
                           ),
-                          TextSpan(
-                            text: lang
-                                ? '  |  عدد الأشخاص في الطابور '
-                                : '  |  Pepole in queue: ',
-                            style: const TextStyle(color: Colors.black87),
-                          ),
-                          TextSpan(
-                            text: '$_queueGroupCount',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              color: Colors.green,
+                          Positioned(
+                            left: 0,
+                            right: 0,
+                            bottom: -56,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 16),
+                              child: Container(
+                                padding: const EdgeInsets.all(14),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(16),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: Colors.black.withValues(alpha: 0.08),
+                                      blurRadius: 12,
+                                      offset: const Offset(0, 4),
+                                    ),
+                                  ],
+                                ),
+                                child: Directionality(
+                                  textDirection: TextDirection.ltr,
+                                  child: Row(
+                                    crossAxisAlignment: CrossAxisAlignment.center,
+                                    children: [
+                                      ClipRRect(
+                                        borderRadius: BorderRadius.circular(14),
+                                        child: widget.imageUrl.isEmpty
+                                            ? Container(
+                                                width: 72,
+                                                height: 72,
+                                                color: _primary,
+                                                child: const Icon(
+                                                  Icons.restaurant,
+                                                  color: Colors.white,
+                                                  size: 32,
+                                                ),
+                                              )
+                                            : Image.network(
+                                                widget.imageUrl,
+                                                width: 72,
+                                                height: 72,
+                                                fit: BoxFit.cover,
+                                              ),
+                                      ),
+                                      const SizedBox(width: 14),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.end,
+                                          children: [
+                                            Text(
+                                              widget.restaurantName,
+                                              textAlign: TextAlign.right,
+                                              style: const TextStyle(
+                                                fontFamily: 'Tajawal',
+                                                fontSize: 18,
+                                                fontWeight: FontWeight.bold,
+                                                color: Colors.black87,
+                                              ),
+                                            ),
+                                            if (_address.isNotEmpty) ...[
+                                              const SizedBox(height: 6),
+                                              Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Flexible(
+                                                    child: Text(
+                                                      _address,
+                                                      textAlign: TextAlign.right,
+                                                      style: const TextStyle(
+                                                        fontFamily: 'Tajawal',
+                                                        fontSize: 12,
+                                                        color: _textSecondary,
+                                                      ),
+                                                      maxLines: 2,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                    ),
+                                                  ),
+                                                  const SizedBox(width: 4),
+                                                  const Icon(
+                                                    Icons.location_on_outlined,
+                                                    size: 16,
+                                                    color: _textSecondary,
+                                                  ),
+                                                ],
+                                              ),
+                                            ],
+                                            const SizedBox(height: 8),
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                horizontal: 10,
+                                                vertical: 5,
+                                              ),
+                                              decoration: BoxDecoration(
+                                                color: widget.isQueueOpen
+                                                    ? const Color(0xFFE8F5E9)
+                                                    : Colors.red.shade50,
+                                                borderRadius:
+                                                    BorderRadius.circular(20),
+                                              ),
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Icon(
+                                                    Icons.circle,
+                                                    size: 8,
+                                                    color: widget.isQueueOpen
+                                                        ? Colors.green
+                                                        : Colors.red,
+                                                  ),
+                                                  const SizedBox(width: 6),
+                                                  Text(
+                                                    widget.isQueueOpen
+                                                        ? (lang
+                                                            ? 'مفتوح الآن'
+                                                            : 'Open now')
+                                                        : (lang
+                                                            ? 'مغلق الآن'
+                                                            : 'Closed now'),
+                                                    style: TextStyle(
+                                                      fontFamily: 'Tajawal',
+                                                      fontSize: 12,
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                      color: widget.isQueueOpen
+                                                          ? Colors
+                                                              .green.shade800
+                                                          : Colors.red.shade800,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
                         ],
                       ),
                     ),
-                    const SizedBox(height: 22),
-                    if (_alreadyJoined)
-                      Text(
-                        lang
-                            ? 'لقد انضممت بالفعل إلى هذا المطعم'
-                            : 'You have already joined this restaurant',
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontFamily: 'Tajawal',
-                          color: Colors.red,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      )
-                    else
-                      SizedBox(
-                        width: 250,
-                        child: ElevatedButton(
-                          onPressed: widget.isQueueOpen && !_isJoining
-                              ? () {
-                                  final user =
-                                      FirebaseAuth.instance.currentUser;
-                                  if (user == null) {
-                                    // مش عامل login → يظهر Dialog
-                                    showDialog(
-                                      context: context,
-                                      builder: (ctx) {
-                                        final lang = context
-                                            .read<LanguageProvider>()
-                                            .isArabic;
-                                        return AlertDialog(
-                                          backgroundColor: Colors.white,
-                                          title: Text(lang ? "تنبيه" : "Alert"),
-                                          content: Text(
-                                            lang
-                                                ? "من فضلك قم بتسجيل الدخول أولاً للانضمام للطابور."
-                                                : "Please log in first to join the queue.",
-                                          ),
-                                          actions: [
-                                            TextButton(
-                                              onPressed: () =>
-                                                  Navigator.pop(ctx),
-                                              child: Text(
-                                                lang ? "إلغاء" : "Cancel",
-                                                style: TextStyle(
-                                                  color: Colors.red,
-                                                ),
-                                              ),
-                                            ),
-                                            ElevatedButton(
-                                            style: ElevatedButton.styleFrom(
-  backgroundColor:Color(0xFF0E3B2E) ,// 👈 لون الخلفية
-  foregroundColor: Colors.white, // 👈 لون النص والأيقونات
-),
-
-                                              onPressed: () {
-                                                Navigator.pop(
-                                                  ctx,
-                                                ); // يقفل الـDialog
-                                                Navigator.push(
-                                                  context,
-                                                  MaterialPageRoute(
-                                                    builder: (_) =>
-                                                        const SignInPage(), // ✨ غيرها بصفحة تسجيل الدخول عندك
-                                                  ),
-                                                );
-                                              },
-
-                                              child: Text(
-                                                lang
-                                                    ? "تسجيل الدخول"
-                                                    : "Sign in",
-                                                style: TextStyle(
-                                                  color: Color.fromARGB(255, 255, 255, 255),
-                                                ),
-                                              ),
-                                            ),
-                                          ],
-                                        );
-                                      },
-                                    );
-                                  } else {
-                                    // عامل login → يكمل عادي
-                                    _startJoinFlow();
-                                  }
-                                }
-                              : null,
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: Color(0xFF0E3B2E),
-                            foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(vertical: 14),
-                            shape: const StadiumBorder(),
-                            elevation: 0,
+                    SliverToBoxAdapter(child: const SizedBox(height: 72)),
+                    SliverPadding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      sliver: SliverToBoxAdapter(
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: Colors.grey.shade200),
                           ),
-                          child: _isJoining
-                              ? const SizedBox(
-                                  height: 22,
-                                  width: 22,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: Colors.white,
+                          child: IntrinsicHeight(
+                            child: Row(
+                              children: [
+                                _StatColumn(
+                                  title: lang
+                                      ? 'أمامك في الطابور'
+                                      : 'Ahead of you',
+                                  value: '${stats.ahead}',
+                                  subtitle: null,
+                                  trailingIcon: Icons.people_outline,
+                                ),
+                                _verticalDivider(),
+                                _StatColumn(
+                                  title: lang
+                                      ? 'رقمك في الطابور'
+                                      : 'Your queue number',
+                                  value: '${stats.position}',
+                                  subtitle: null,
+                                ),
+                                _verticalDivider(),
+                                _StatColumn(
+                                  title: lang
+                                      ? 'الوقت المتوقع للانتظار'
+                                      : 'Expected wait time',
+                                  value: '$expectedWaitMinutes',
+                                  subtitle: lang ? 'دقيقة' : 'min',
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
+                        child: Column(
+                          children: [
+                            if (_alreadyJoined)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 12),
+                                child: Text(
+                                  lang
+                                      ? 'لقد انضممت بالفعل إلى هذا المطعم'
+                                      : 'You have already joined this restaurant',
+                                  style: const TextStyle(
+                                    fontFamily: 'Tajawal',
+                                    color: Colors.red,
+                                    fontWeight: FontWeight.bold,
                                   ),
-                                )
-                              : Text(
-                                  lang ? 'انضم إلى الطابور' : 'Join the queue',
+                                ),
+                              ),
+                            SizedBox(
+                              width: double.infinity,
+                              child: ElevatedButton(
+                                onPressed: _alreadyJoined ||
+                                        !widget.isQueueOpen ||
+                                        _isJoining
+                                    ? null
+                                    : () {
+                                        final user =
+                                            FirebaseAuth.instance.currentUser;
+                                        if (user == null) {
+                                          _showLoginDialog();
+                                        } else {
+                                          _startJoinFlow();
+                                        }
+                                      },
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: _primary,
+                                  disabledBackgroundColor: Colors.grey.shade400,
+                                  foregroundColor: Colors.white,
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 16),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                  ),
+                                  elevation: 0,
+                                ),
+                                child: _isJoining
+                                    ? const SizedBox(
+                                        height: 22,
+                                        width: 22,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                          color: Colors.white,
+                                        ),
+                                      )
+                                    : Text(
+                                        _alreadyJoined
+                                            ? (lang
+                                                ? 'أنت في الطابور'
+                                                : 'Already in queue')
+                                            : (lang
+                                                ? 'انضم إلى الطابور'
+                                                : 'Join the queue'),
+                                        style: const TextStyle(
+                                          fontFamily: 'Tajawal',
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            Text(
+                              lang
+                                  ? 'سيتم إشعارك عند اقتراب دورك'
+                                  : 'You will be notified when your turn is near',
+                              style: const TextStyle(
+                                fontFamily: 'Tajawal',
+                                fontSize: 12,
+                                color: _textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 24, 16, 0),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Container(
+                                  width: 36,
+                                  height: 36,
+                                  decoration: BoxDecoration(
+                                    color: _primary.withValues(alpha: 0.1),
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: const Icon(
+                                    Icons.eco_outlined,
+                                    color: _primary,
+                                    size: 20,
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Text(
+                                  lang ? 'تفاصيل المطعم' : 'Restaurant details',
                                   style: const TextStyle(
                                     fontFamily: 'Tajawal',
                                     fontSize: 16,
                                     fontWeight: FontWeight.bold,
                                   ),
                                 ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            Text(
+                              lang
+                                  ? 'انضم إلى الطابور وتابع دورك بسهولة من التطبيق.'
+                                  : 'Join the queue and track your turn easily from the app.',
+                              style: const TextStyle(
+                                fontFamily: 'Tajawal',
+                                fontSize: 13,
+                                color: _textSecondary,
+                                height: 1.5,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                    const SizedBox(height: 18),
-                    Column(
-                      children: [
-                        Text(
-                          lang
-                              ? 'وقت الانتظار المتوقع'
-                              : 'Expected waiting time',
-                          style: const TextStyle(
-                            fontFamily: 'Tajawal',
-                            fontWeight: FontWeight.bold,
-                            color: Colors.black87,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          _hasPersonalETA
-                              ? _formatPersonalRemaining()
-                              : '$expectedWaitGeneral',
-                          style: const TextStyle(
-                            fontFamily: 'Tajawal',
-                            fontSize: 16,
-                            color: Colors.green,
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                         Text(
-                         lang ? '  دقائق' : ' Minutes',
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontFamily: 'Tajawal',
-                          ),
-                        ),
-                      ],
                     ),
-                    const SizedBox(height: 30),
-
-                    Column(
-                      children: [
-                        Text(
-                          lang ? 'تفاصيل عن المطعم' : 'Restaurant Details',
-                          style: const TextStyle(
-                            fontFamily: 'Tajawal',
-                            fontWeight: FontWeight.bold,
-                            fontSize: 18,
-                            color: Colors.black87,
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                        child: Row(
+                          children: [
+                            if (_instagramUrl != null &&
+                                _instagramUrl!.isNotEmpty)
+                              Expanded(
+                                child: _ActionCard(
+                                  icon: const FaIcon(
+                                    FontAwesomeIcons.instagram,
+                                    color: Colors.purple,
+                                    size: 22,
+                                  ),
+                                  label: lang ? 'إنستغرام' : 'Instagram',
+                                  value: _instagramUrl!,
+                                  onTap: _openInstagram,
+                                ),
+                              ),
+                            if (_instagramUrl != null &&
+                                _instagramUrl!.isNotEmpty &&
+                                _mapsUrl.isNotEmpty)
+                              const SizedBox(width: 10),
+                            if (_mapsUrl.isNotEmpty)
+                              Expanded(
+                                child: _ActionCard(
+                                  icon: const Icon(
+                                    Icons.location_on_outlined,
+                                    color: _primary,
+                                    size: 22,
+                                  ),
+                                  label: lang ? 'الموقع' : 'Location',
+                                  value: lang ? 'الاتجاهات' : 'Directions',
+                                  onTap: _openMaps,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF3F0E8),
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Icon(
+                                Icons.info_outline,
+                                color: _primary,
+                                size: 22,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      lang
+                                          ? 'معلومات مهمة'
+                                          : 'Important information',
+                                      style: const TextStyle(
+                                        fontFamily: 'Tajawal',
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 14,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      lang
+                                          ? 'عند استلام إشعار طاولتك جاهزة، سيتم حجز الطاولة لمدة 10 دقائق فقط. في حال عدم الحضور، سيتم منح دورك للعميل التالي.'
+                                          : 'When you receive a notification that your table is ready, the table will be held for 10 minutes only. If you do not arrive, your turn will be given to the next customer.',
+                                      style: const TextStyle(
+                                        fontFamily: 'Tajawal',
+                                        fontSize: 12,
+                                        color: _textSecondary,
+                                        height: 1.4,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                        const SizedBox(height: 12),
-                        if (_instagramUrl != null && _instagramUrl!.isNotEmpty)
-                          IconButton(
-                            icon: const Icon(
-                              FontAwesomeIcons.instagram,
-                              color: Colors.purple,
-                              size: 40,
-                            ),
-                            onPressed: _openInstagram,
-                            tooltip: 'Instagram',
-                          )
-                        else
-                          Text(
-                            lang
-                                ? "لا يوجد حساب إنستجرام"
-                                : "No Instagram account",
-                            style: const TextStyle(
-                              fontFamily: 'Tajawal',
-                              fontSize: 14,
-                              color: Colors.grey,
-                            ),
-                          ),
-                      ],
+                      ),
                     ),
                   ],
+                );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+Widget _verticalDivider() {
+  return VerticalDivider(
+    width: 1,
+    thickness: 1,
+    color: Colors.grey.shade200,
+  );
+}
+
+class _CircleIconButton extends StatelessWidget {
+  final IconData icon;
+  final VoidCallback onTap;
+
+  const _CircleIconButton({required this.icon, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.white,
+      shape: const CircleBorder(),
+      elevation: 2,
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: onTap,
+        child: SizedBox(
+          width: 40,
+          height: 40,
+          child: Icon(icon, size: 18, color: _primary),
+        ),
+      ),
+    );
+  }
+}
+
+class _StatColumn extends StatelessWidget {
+  final String title;
+  final String value;
+  final String? subtitle;
+  final IconData? trailingIcon;
+
+  const _StatColumn({
+    required this.title,
+    required this.value,
+    this.subtitle,
+    this.trailingIcon,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 6),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontFamily: 'Tajawal',
+                fontSize: 11,
+                color: _textSecondary,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  value,
+                  style: const TextStyle(
+                    fontFamily: 'Tajawal',
+                    fontSize: 22,
+                    fontWeight: FontWeight.bold,
+                    color: _primary,
+                  ),
+                ),
+                if (trailingIcon != null) ...[
+                  const SizedBox(width: 4),
+                  Icon(trailingIcon, size: 18, color: _primary),
+                ],
+              ],
+            ),
+            if (subtitle != null) ...[
+              const SizedBox(height: 2),
+              Text(
+                subtitle!,
+                style: const TextStyle(
+                  fontFamily: 'Tajawal',
+                  fontSize: 11,
+                  color: _textSecondary,
                 ),
               ),
-            );
-          },
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ActionCard extends StatelessWidget {
+  final Widget icon;
+  final String label;
+  final String value;
+  final VoidCallback onTap;
+
+  const _ActionCard({
+    required this.icon,
+    required this.label,
+    required this.value,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: Colors.grey.shade200),
+          ),
+          child: Column(
+            children: [
+              icon,
+              const SizedBox(height: 8),
+              Text(
+                label,
+                style: const TextStyle(
+                  fontFamily: 'Tajawal',
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                value,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontFamily: 'Tajawal',
+                  fontSize: 10,
+                  color: _textSecondary,
+                ),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+          ),
         ),
       ),
     );

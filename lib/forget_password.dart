@@ -75,7 +75,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
                         // اللوجو
                         Center(
                           child: Image.asset(
-                            'assets/img/in_queue_logo.png',
+                            'assets/img/new_logo.png',
                             width: 120,
                             height: 120,
                             fit: BoxFit.contain,

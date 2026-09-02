@@ -1,14 +1,21 @@
 // ignore_for_file: unused_local_variable
 
-import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
-import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:flutter_application_in_queue_mac/language_provider.dart';
 import 'package:flutter_application_in_queue_mac/set_order.dart';
-import 'package:url_launcher/url_launcher.dart'; // 👈 مهم لفتح Google Maps
+import 'package:flutter_application_in_queue_mac/services/auth_service.dart';
+import 'package:flutter_application_in_queue_mac/services/storage_service.dart';
+import 'package:flutter_application_in_queue_mac/repositories/restaurant_repository.dart';
+import 'package:flutter_application_in_queue_mac/repositories/user_repository.dart';
+import 'package:flutter_application_in_queue_mac/repositories/queue_repository.dart';
+import 'package:flutter_application_in_queue_mac/notifications_page.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+const _primary = Color(0xFF0E3B2E);
+const _background = Color(0xFFFCFBF5);
+const _textSecondary = Color(0xFF707070);
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -20,29 +27,8 @@ class HomePage extends StatefulWidget {
 class _HomePageState extends State<HomePage> {
   final TextEditingController searchController = TextEditingController();
   String _query = '';
-
-  Future<String?> _resolveImageUrl(Map<String, dynamic> data) async {
-    String? direct = (data['imageUrl'] ?? data['image_url'])?.toString().trim();
-    final String? path = (data['storagePath'] as String?)?.trim();
-
-    try {
-      if (direct != null && direct.isNotEmpty) {
-        if (direct.startsWith('gs://')) {
-          return await FirebaseStorage.instance
-              .refFromURL(direct)
-              .getDownloadURL();
-        }
-        if (direct.startsWith('http')) return direct;
-        return await FirebaseStorage.instance.ref(direct).getDownloadURL();
-      }
-      if (path != null && path.isNotEmpty) {
-        return await FirebaseStorage.instance.ref(path).getDownloadURL();
-      }
-    } catch (e) {
-      print('resolveImageUrl error: $e | direct=$direct | path=$path');
-    }
-    return null;
-  }
+  bool _openOnly = false;
+  final Set<String> _favoriteIds = {};
 
   @override
   void dispose() {
@@ -50,184 +36,367 @@ class _HomePageState extends State<HomePage> {
     super.dispose();
   }
 
-  String _peopleWord(int n, bool isArabic) {
-    if (isArabic) {
-      if (n == 0) return 'لا أحد';
-      if (n == 1) return '1 شخص';
-      if (n == 2) return '2 شخصان';
-      if (n >= 3 && n <= 10) return '$n أشخاص';
-      return '$n شخصًا';
+  Future<void> _openMaps(String url) async {
+    final uri = Uri.parse(url);
+    if (await canLaunchUrl(uri)) {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
     } else {
-      if (n == 0) return 'No one';
-      if (n == 1) return '1 person';
-      return '$n people';
+      await launchUrl(uri, mode: LaunchMode.inAppWebView);
     }
   }
 
-  Future<void> _openMaps(String url) async {
-  final Uri uri = Uri.parse(url);
-  if (await canLaunchUrl(uri)) {
-    await launchUrl(
-      uri,
-      mode: LaunchMode.externalApplication, // 👈 يفتح في Maps لو متاح، أو متصفح
-    );
-  } else {
-    // fallback يفتح جوا WebView لو Maps مش متاح
-    await launchUrl(
-      uri,
-      mode: LaunchMode.inAppWebView,
+  void _showFilterSheet(bool isArabic) {
+    showModalBottomSheet(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (context, setModalState) {
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: Colors.black26,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    isArabic ? 'تصفية النتائج' : 'Filter results',
+                    style: const TextStyle(
+                      fontFamily: 'Tajawal',
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                      color: _primary,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      isArabic ? 'المطاعم المفتوحة فقط' : 'Open restaurants only',
+                      style: const TextStyle(fontFamily: 'Tajawal'),
+                    ),
+                    value: _openOnly,
+                    activeTrackColor: _primary,
+                    onChanged: (v) {
+                      setModalState(() => _openOnly = v);
+                      setState(() => _openOnly = v);
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: _primary,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                      ),
+                      onPressed: () => Navigator.pop(ctx),
+                      child: Text(
+                        isArabic ? 'تم' : 'Done',
+                        style: const TextStyle(
+                          fontFamily: 'Tajawal',
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
     );
   }
-}
 
+  Future<void> _onRestaurantTap({
+    required BuildContext context,
+    required bool isArabic,
+    required String docId,
+    required String name,
+    required bool isQueueOpen,
+    required String? imageUrl,
+  }) async {
+    String role = 'user';
+    final currentUser = AuthService.instance.currentUser;
+    if (currentUser != null) {
+      final userDoc = await UserRepository.instance.getUser(currentUser.uid);
+      role = userDoc.data()?['role'] ?? 'user';
+    }
+
+    if (role == 'admin') {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isArabic
+                ? 'لا يمكنك الدخول إلى المطعم كمسؤول'
+                : 'Admins cannot enter the restaurant',
+            style: const TextStyle(fontFamily: 'Tajawal'),
+          ),
+        ),
+      );
+      return;
+    }
+
+    if (!isQueueOpen) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isArabic ? 'المطعم مغلق الآن' : 'The restaurant is closed now',
+            style: const TextStyle(fontFamily: 'Tajawal'),
+          ),
+        ),
+      );
+      return;
+    }
+
+    if (!context.mounted) return;
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => SetOrder(
+          restaurantId: docId,
+          restaurantName: name,
+          queueLength: 0,
+          isQueueOpen: isQueueOpen,
+          imageUrl: imageUrl ?? '',
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final langProvider = Provider.of<LanguageProvider>(context);
-
-    final restaurantsStream =
-        FirebaseFirestore.instance.collection('restaurants').snapshots();
-
-    final user = FirebaseAuth.instance.currentUser;
-
-    final Stream<DocumentSnapshot<Map<String, dynamic>>>? userStream = user == null
-        ? null
-        : FirebaseFirestore.instance
-            .collection('users')
-            .doc(user.uid)
-            .snapshots();
+    final isArabic = langProvider.isArabic;
+    final user = AuthService.instance.currentUser;
+    final restaurantsStream = RestaurantRepository.instance.watchRestaurants();
+    final userStream = UserRepository.instance.watchUser(user?.uid);
 
     return Directionality(
-      textDirection:
-          langProvider.isArabic ? TextDirection.rtl : TextDirection.ltr,
+      textDirection: isArabic ? TextDirection.rtl : TextDirection.ltr,
       child: Scaffold(
-        backgroundColor: const Color.fromARGB(255, 251, 250, 249),
+        backgroundColor: _background,
         body: SafeArea(
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // ======================== الهيدر ========================
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 20, 20, 10),
+                padding: const EdgeInsets.fromLTRB(16, 2, 16, 0),
                 child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    userStream == null
-                        ? _HeaderTitle(
-                            staticName:
-                                langProvider.isArabic ? 'ضيف' : 'Guest',
-                            isArabic: langProvider.isArabic,
-                          )
-                        : StreamBuilder<
-                                DocumentSnapshot<Map<String, dynamic>>>(
-                            stream: userStream,
-                            builder: (context, snapshot) {
-                              if (snapshot.connectionState ==
-                                  ConnectionState.waiting) {
-                                return _HeaderTitle(
-                                  staticName: '...',
-                                  isArabic: langProvider.isArabic,
-                                );
-                              }
-                              if (snapshot.hasError) {
-                                return _HeaderTitle(
-                                  staticName: langProvider.isArabic
-                                      ? 'خطأ'
-                                      : 'Error',
-                                  isArabic: langProvider.isArabic,
-                                );
-                              }
-                              final data = snapshot.data?.data();
-                              final fullName =
-                                  (data?['name'] ?? (langProvider.isArabic ? 'ضيف' : 'Guest')).toString();
-                              final firstName = fullName.split(' ').first;
-                              final formattedFirstName = firstName.isNotEmpty
-                                  ? '${firstName[0].toUpperCase()}${firstName.substring(1)}'
-                                  : '';
-                              return _HeaderTitle(
-                                staticName: formattedFirstName,
-                                isArabic: langProvider.isArabic,
-                              );
-                            },
+                    GestureDetector(
+                      onTap: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const NotificationsPage(),
                           ),
+                        );
+                      },
+                      child: Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          const Icon(
+                            Icons.notifications_none_rounded,
+                            size: 30,
+                            color: _primary,
+                          ),
+                          Positioned(
+                            top: -2,
+                            right: -2,
+                            child: Container(
+                              width: 18,
+                              height: 18,
+                              alignment: Alignment.center,
+                              decoration: const BoxDecoration(
+                                color: _primary,
+                                shape: BoxShape.circle,
+                              ),
+                              child: Text(
+                                '${demoNotificationsCount}',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Spacer(),
                     Image.asset(
-                      'assets/img/in_queue_logo.png',
-                      width: 150,
-                      height: 150,
+                      'assets/img/new_logo.png',
+                      width: 56,
+                      height: 56,
+                      fit: BoxFit.contain,
                     ),
                   ],
                 ),
               ),
-
-              // ======================== البحث ========================
               Padding(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: 16.0, vertical: 12),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: searchController,
-                        onChanged: (v) =>
-                            setState(() => _query = v.trim().toLowerCase()),
-                        decoration: InputDecoration(
-                          hintText: langProvider.isArabic
-                              ? 'مقهى، مطعم...'
-                              : 'Cafe, Restaurant...',
-                          hintStyle: const TextStyle(fontFamily: 'Tajawal'),
-                          fillColor: Colors.white,
-                          filled: true,
-                          contentPadding: const EdgeInsets.symmetric(
-                              vertical: 14, horizontal: 16),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(25),
-                            borderSide: BorderSide.none,
-                          ),
-                          prefixIcon: const Icon(Icons.search),
-                        ),
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                child: userStream == null
+                    ? _HomeGreeting(
+                        name: isArabic ? 'ضيف' : 'Guest',
+                        isArabic: isArabic,
+                      )
+                    : StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+                        stream: userStream,
+                        builder: (context, snapshot) {
+                          if (snapshot.connectionState ==
+                              ConnectionState.waiting) {
+                            return _HomeGreeting(
+                              name: '...',
+                              isArabic: isArabic,
+                            );
+                          }
+                          if (snapshot.hasError) {
+                            return _HomeGreeting(
+                              name: isArabic ? 'خطأ' : 'Error',
+                              isArabic: isArabic,
+                            );
+                          }
+                          final data = snapshot.data?.data();
+                          final fullName = (data?['name'] ??
+                                  (isArabic ? 'ضيف' : 'Guest'))
+                              .toString();
+                          final firstName = fullName.split(' ').first;
+                          final formattedFirstName = firstName.isNotEmpty
+                              ? '${firstName[0].toUpperCase()}${firstName.substring(1)}'
+                              : (isArabic ? 'ضيف' : 'Guest');
+                          return _HomeGreeting(
+                            name: formattedFirstName,
+                            isArabic: isArabic,
+                          );
+                        },
                       ),
-                    ),
-                    const SizedBox(width: 10),
-                    SizedBox(
-                      height: 50,
-                      child: ElevatedButton(
-                        onPressed: () => setState(() =>
-                            _query = searchController.text.trim().toLowerCase()),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Color(0xFF0E3B2E),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(25),
-                          ),
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 16.0),
-                          child: Text(
-                            langProvider.isArabic ? 'بحث' : 'Search',
-                            style: const TextStyle(
-                              fontSize: 18,
-                              fontFamily: 'Tajawal',
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+                child: Directionality(
+                  textDirection: TextDirection.ltr,
+                  child: Row(
+                    children: [
+                      Material(
+                        color: _primary,
+                        shape: const CircleBorder(),
+                        child: InkWell(
+                          customBorder: const CircleBorder(),
+                          onTap: () => _showFilterSheet(isArabic),
+                          child: const SizedBox(
+                            width: 48,
+                            height: 48,
+                            child: Icon(
+                              Icons.tune_rounded,
                               color: Colors.white,
+                              size: 22,
                             ),
                           ),
                         ),
                       ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: TextField(
+                          controller: searchController,
+                          onChanged: (v) =>
+                              setState(() => _query = v.trim().toLowerCase()),
+                          style: const TextStyle(fontFamily: 'Tajawal'),
+                          textDirection:
+                              isArabic ? TextDirection.rtl : TextDirection.ltr,
+                          decoration: InputDecoration(
+                            hintText: isArabic
+                                ? 'ابحث عن مطعم أو مطبخ...'
+                                : 'Search for a restaurant or cuisine...',
+                            hintStyle: const TextStyle(
+                              fontFamily: 'Tajawal',
+                              color: _textSecondary,
+                              fontSize: 14,
+                            ),
+                            fillColor: Colors.white,
+                            filled: true,
+                            contentPadding: const EdgeInsets.symmetric(
+                              vertical: 14,
+                              horizontal: 16,
+                            ),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(16),
+                              borderSide:
+                                  BorderSide(color: Colors.grey.shade300),
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(16),
+                              borderSide:
+                                  BorderSide(color: Colors.grey.shade300),
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(16),
+                              borderSide: const BorderSide(color: _primary),
+                            ),
+                            prefixIcon: const Icon(
+                              Icons.search,
+                              color: _textSecondary,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 6, 16, 4),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.location_on_outlined,
+                      size: 20,
+                      color: _primary,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      isArabic ? 'المطاعم القريبة' : 'Nearby Restaurants',
+                      style: const TextStyle(
+                        fontFamily: 'Tajawal',
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.black87,
+                      ),
                     ),
                   ],
                 ),
               ),
-
-              // ======================== قائمة المطاعم ========================
               Expanded(
                 child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
                   stream: restaurantsStream,
                   builder: (context, snap) {
                     if (snap.connectionState == ConnectionState.waiting) {
-                      return const Center(child: CircularProgressIndicator());
+                      return const Center(
+                        child: CircularProgressIndicator(color: _primary),
+                      );
                     }
 
                     if (snap.hasError) {
                       return Center(
                         child: Text(
-                          '${langProvider.isArabic ? 'حدث خطأ في جلب البيانات' : 'Error fetching data'}:\n${snap.error}',
+                          '${isArabic ? 'حدث خطأ في جلب البيانات' : 'Error fetching data'}:\n${snap.error}',
                           textAlign: TextAlign.center,
                           style: const TextStyle(fontFamily: 'Tajawal'),
                         ),
@@ -239,30 +408,41 @@ class _HomePageState extends State<HomePage> {
                     if (docs.isEmpty) {
                       return Center(
                         child: Text(
-                          langProvider.isArabic
+                          isArabic
                               ? 'لا توجد بيانات في مجموعة المطاعم'
                               : 'No data in restaurants collection',
                           style: const TextStyle(
-                              fontFamily: 'Tajawal', fontSize: 16),
+                            fontFamily: 'Tajawal',
+                            fontSize: 16,
+                          ),
                         ),
                       );
                     }
 
-                    final filtered = docs.where((d) {
-                      final name = (d.data()['name'] ?? '')
-                          .toString()
-                          .toLowerCase();
-                      return _query.isEmpty || name.contains(_query);
+                    var filtered = docs.where((d) {
+                      final name =
+                          (d.data()['name'] ?? '').toString().toLowerCase();
+                      final matchesSearch =
+                          _query.isEmpty || name.contains(_query);
+                      if (!matchesSearch) return false;
+                      if (_openOnly) {
+                        final isOpen =
+                            (d.data()['isQueueOpen'] ?? true) as bool;
+                        if (!isOpen) return false;
+                      }
+                      return true;
                     }).toList();
 
                     if (filtered.isEmpty) {
                       return Center(
                         child: Text(
-                          langProvider.isArabic
+                          isArabic
                               ? 'لا توجد نتائج مطابقة'
                               : 'No matching results',
                           style: const TextStyle(
-                              fontFamily: 'Tajawal', fontSize: 16),
+                            fontFamily: 'Tajawal',
+                            fontSize: 16,
+                          ),
                         ),
                       );
                     }
@@ -274,297 +454,66 @@ class _HomePageState extends State<HomePage> {
                       return aOpen ? -1 : 1;
                     });
 
-                    return ListView.builder(
-                      itemCount: filtered.length,
-                      itemBuilder: (context, i) {
-                        final doc = filtered[i];
-                        final data = doc.data();
-                        final name = (data['name'] ?? '').toString();
-                        final address = (data['address'] ?? '').toString();
-                        final mapsUrl = (data['mapsUrl'] ?? '').toString(); // 👈 رابط Google Maps
-                        final isQueueOpen =
-                            (data['isQueueOpen'] ?? true) as bool? ?? true;
+                    return LayoutBuilder(
+                      builder: (context, constraints) {
+                        const gap = 6.0;
+                        const visibleCards = 3;
+                        final cardHeight =
+                            (constraints.maxHeight - gap * (visibleCards - 1)) /
+                                visibleCards;
 
-                        final bool isCrowded =
-                            (data['isCrowded'] as bool?) ?? false;
+                        return ListView.separated(
+                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                          itemCount: filtered.length,
+                          separatorBuilder: (_, __) =>
+                              const SizedBox(height: gap),
+                          itemBuilder: (context, i) {
+                            final doc = filtered[i];
+                            final data = doc.data();
+                            final name = (data['name'] ?? '').toString();
+                            final address = (data['address'] ?? '').toString();
+                            final mapsUrl = (data['mapsUrl'] ?? '').toString();
+                            final isQueueOpen =
+                                (data['isQueueOpen'] ?? true) as bool? ?? true;
+                            final isCrowded =
+                                (data['isCrowded'] as bool?) ?? false;
+                            final isFavorite = _favoriteIds.contains(doc.id);
 
-                        return Padding(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 16, vertical: 8),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.center,
-                            children: [
-                              FutureBuilder<String?>(
-                                future: _resolveImageUrl(data),
-                                builder: (context, snapUrl) {
-                                  final url = snapUrl.data;
-                                  final isClosed = !isQueueOpen;
-
-                                  Widget photo = Container(
-                                    height: 180,
-                                    decoration: BoxDecoration(
-                                      color: Colors.black12,
-                                      borderRadius: BorderRadius.circular(12),
-                                    ),
-                                  );
-
-                                  if (snapUrl.connectionState ==
-                                      ConnectionState.waiting) {
-                                  } else if (url == null || url.isEmpty) {
-                                    photo = Container(
-                                      height: 180,
-                                      alignment: Alignment.center,
-                                      decoration: BoxDecoration(
-                                        color: Colors.black12,
-                                        borderRadius: BorderRadius.circular(12),
-                                      ),
-                                      child: Text(
-                                        langProvider.isArabic
-                                            ? 'لا توجد صورة'
-                                            : 'No image available',
-                                        style: const TextStyle(
-                                            fontFamily: 'Tajawal'),
-                                      ),
-                                    );
-                                  } else {
-                                    photo = ClipRRect(
-                                      borderRadius: BorderRadius.circular(12),
-                                      child: Stack(
-                                        children: [
-                                          Image.network(
-                                            url,
-                                            height: 180,
-                                            width: double.infinity,
-                                            fit: BoxFit.cover,
-                                            errorBuilder: (_, __, ___) =>
-                                                Container(
-                                              height: 180,
-                                              alignment: Alignment.center,
-                                              color: Colors.black12,
-                                              child: Text(
-                                                langProvider.isArabic
-                                                    ? 'تعذر تحميل الصورة'
-                                                    : 'Failed to load image',
-                                                style: const TextStyle(
-                                                    fontFamily: 'Tajawal'),
-                                              ),
-                                            ),
-                                          ),
-
-                                          if (isClosed)
-                                            Container(
-                                              height: 180,
-                                              width: double.infinity,
-                                              color: Colors.black
-                                                  .withOpacity(0.45),
-                                            ),
-
-                                          if (isClosed)
-                                            Positioned(
-                                              top: 10,
-                                              right: 10,
-                                              child: Container(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                        horizontal: 10,
-                                                        vertical: 6),
-                                                decoration: BoxDecoration(
-                                                  color: Colors.red
-                                                      .withOpacity(0.9),
-                                                  borderRadius:
-                                                      BorderRadius.circular(8),
-                                                ),
-                                                child: Text(
-                                                  langProvider.isArabic
-                                                      ? 'مغلق الآن'
-                                                      : 'Closed Now',
-                                                  style: const TextStyle(
-                                                    fontFamily: 'Tajawal',
-                                                    color: Colors.white,
-                                                    fontWeight: FontWeight.bold,
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-
-                                          if (isCrowded)
-                                            Positioned(
-                                              top: 10,
-                                              left: 10,
-                                              child: Container(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                        horizontal: 10,
-                                                        vertical: 6),
-                                                decoration: BoxDecoration(
-                                                  color: Colors.orange
-                                                      .withOpacity(0.95),
-                                                  borderRadius:
-                                                      BorderRadius.circular(8),
-                                                ),
-                                                child: Text(
-                                                  langProvider.isArabic
-                                                      ? 'مزدحم'
-                                                      : 'Crowded',
-                                                  style: const TextStyle(
-                                                    fontFamily: 'Tajawal',
-                                                    color: Colors.white,
-                                                    fontWeight: FontWeight.bold,
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                        ],
-                                      ),
-                                    );
-                                  }
-
-                                  return GestureDetector(
-                                    onTap: () async {
-  // ✅ لو في يوزر عامل تسجيل دخول، نقدر نجيب دوره (role)
-  String role = 'user';
-  final currentUser = FirebaseAuth.instance.currentUser;
-  if (currentUser != null) {
-    final userDoc = await FirebaseFirestore.instance
-        .collection('users')
-        .doc(currentUser.uid)
-        .get();
-    role = userDoc.data()?['role'] ?? 'user';
-  }
-
-  // لو هو Admin → ما يخشش
-  if (role == 'admin') {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          langProvider.isArabic
-              ? 'لا يمكنك الدخول إلى المطعم كمسؤول'
-              : 'Admins cannot enter the restaurant',
-          style: const TextStyle(fontFamily: 'Tajawal'),
-        ),
-      ),
-    );
-    return;
-  }
-
-  // لو المطعم مقفول
-  if (isClosed) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          langProvider.isArabic
-              ? 'المطعم مغلق الآن'
-              : 'The restaurant is closed now',
-          style: const TextStyle(fontFamily: 'Tajawal'),
-        ),
-      ),
-    );
-    return;
-  }
-
-  // ✅ يفتح صفحة SetOrder عادي (Guest أو Logged In)
-  Navigator.push(
-    context,
-    MaterialPageRoute(
-      builder: (_) => SetOrder(
-        restaurantId: doc.id,
-        restaurantName: name,
-        queueLength: 0,
-        isQueueOpen: isQueueOpen,
-        imageUrl: url ?? "",
-      ),
-    ),
-  );
-},
-
-                                    child: photo,
-                                  );
+                            return SizedBox(
+                              height: cardHeight,
+                              child: _RestaurantCard(
+                                data: data,
+                                docId: doc.id,
+                                name: name,
+                                address: address,
+                                mapsUrl: mapsUrl,
+                                isQueueOpen: isQueueOpen,
+                                isCrowded: isCrowded,
+                                isFavorite: isFavorite,
+                                isArabic: isArabic,
+                                onFavoriteToggle: () {
+                                  setState(() {
+                                    if (isFavorite) {
+                                      _favoriteIds.remove(doc.id);
+                                    } else {
+                                      _favoriteIds.add(doc.id);
+                                    }
+                                  });
                                 },
-                              ),
-                              const SizedBox(height: 8),
-                              Text(
-                                name,
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  fontSize: 18,
-                                  fontFamily: 'Tajawal',
-                                  fontWeight: FontWeight.bold,
-                                  color: isQueueOpen
-                                      ? Colors.black
-                                      : Colors.black45,
+                                onOpenMaps: mapsUrl.isNotEmpty
+                                    ? () => _openMaps(mapsUrl)
+                                    : null,
+                                onTap: (imageUrl) => _onRestaurantTap(
+                                  context: context,
+                                  isArabic: isArabic,
+                                  docId: doc.id,
+                                  name: name,
+                                  isQueueOpen: isQueueOpen,
+                                  imageUrl: imageUrl,
                                 ),
                               ),
-                              // 👇 العنوان + زر الخرائط
-                              if (address.isNotEmpty || mapsUrl.isNotEmpty)
-                                Padding(
-                                  padding: const EdgeInsets.only(top: 4.0),
-                                  child: Row(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
-                                      const Icon(Icons.location_on,
-                                          size: 16, color: Colors.redAccent),
-                                      const SizedBox(width: 4),
-                                      Flexible(
-                                        child: Text(
-                                          address,
-                                          textAlign: TextAlign.center,
-                                          style: TextStyle(
-                                            fontSize: 14,
-                                            fontFamily: 'Tajawal',
-                                            color: Colors.grey[700],
-                                          ),
-                                          maxLines: 2,
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      ),
-                                      if (mapsUrl.isNotEmpty)
-                                        IconButton(
-                                          icon: const Icon(Icons.map,
-                                              color: Colors.blue),
-                                          tooltip: 'افتح في خرائط جوجل',
-                                          onPressed: () => _openMaps(mapsUrl),
-                                        ),
-                                    ],
-                                  ),
-                                ),
-                              const SizedBox(height: 4),
-                              StreamBuilder<QuerySnapshot>(
-                                stream: FirebaseFirestore.instance
-                                    .collection('restaurants')
-                                    .doc(doc.id)
-                                    .collection('members')
-                                    .snapshots(),
-                                builder: (context, membersSnap) {
-                                  if (!membersSnap.hasData) {
-                                    return Text(
-                                      langProvider.isArabic
-                                          ? 'عدد الأشخاص في الطابور: ...'
-                                          : 'People in queue: ...',
-                                      style: const TextStyle(
-                                        fontFamily: 'Tajawal',
-                                        fontSize: 14,
-                                      ),
-                                    );
-                                  }
-                                  final realQueueLength =
-                                      membersSnap.data!.docs.length;
-                                  return Text(
-                                    '${langProvider.isArabic ? 'عدد الأشخاص في الطابور' : 'People in queue'}: ${_peopleWord(realQueueLength, langProvider.isArabic)}',
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(
-                                      fontSize: 14,
-                                      fontFamily: 'Tajawal',
-                                      fontWeight: FontWeight.w500,
-                                      color: isQueueOpen
-                                          ? Colors.black87
-                                          : Colors.black45,
-                                    ),
-                                  );
-                                },
-                              ),
-                              const SizedBox(height: 8),
-                            ],
-                          ),
+                            );
+                          },
                         );
                       },
                     );
@@ -579,10 +528,11 @@ class _HomePageState extends State<HomePage> {
   }
 }
 
-class _HeaderTitle extends StatelessWidget {
-  final String staticName;
+class _HomeGreeting extends StatelessWidget {
+  final String name;
   final bool isArabic;
-  const _HeaderTitle({required this.staticName, required this.isArabic});
+
+  const _HomeGreeting({required this.name, required this.isArabic});
 
   @override
   Widget build(BuildContext context) {
@@ -590,24 +540,336 @@ class _HeaderTitle extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          isArabic ? 'حياك' : 'Welcome',
+          '${isArabic ? 'حياك' : 'Welcome'} $name',
           style: const TextStyle(
-            fontSize: 30,
+            fontSize: 22,
             fontFamily: 'Tajawal',
             fontWeight: FontWeight.bold,
-            color: Color.fromARGB(207, 48, 47, 47),
+            color: _primary,
           ),
         ),
+        const SizedBox(height: 4),
         Text(
-          staticName,
+          isArabic
+              ? 'اكتشف المطاعم و انضم إلى الطابور بسهولة'
+              : 'Discover restaurants and join the queue easily',
           style: const TextStyle(
-            fontSize: 27,
+            fontSize: 14,
             fontFamily: 'Tajawal',
-            fontWeight: FontWeight.bold,
-            color: Color.fromARGB(137, 47, 44, 44),
+            color: _textSecondary,
+            height: 1.4,
           ),
         ),
       ],
+    );
+  }
+}
+
+class _RestaurantCard extends StatelessWidget {
+  final Map<String, dynamic> data;
+  final String docId;
+  final String name;
+  final String address;
+  final String mapsUrl;
+  final bool isQueueOpen;
+  final bool isCrowded;
+  final bool isFavorite;
+  final bool isArabic;
+  final VoidCallback onFavoriteToggle;
+  final VoidCallback? onOpenMaps;
+  final void Function(String? imageUrl) onTap;
+
+  const _RestaurantCard({
+    required this.data,
+    required this.docId,
+    required this.name,
+    required this.address,
+    required this.mapsUrl,
+    required this.isQueueOpen,
+    required this.isCrowded,
+    required this.isFavorite,
+    required this.isArabic,
+    required this.onFavoriteToggle,
+    required this.onOpenMaps,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isClosed = !isQueueOpen;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.06),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: FutureBuilder<String?>(
+              future: StorageService.instance.resolveImageUrl(data),
+              builder: (context, snapUrl) {
+                final url = snapUrl.data;
+
+                Widget imageContent;
+                if (snapUrl.connectionState == ConnectionState.waiting) {
+                  imageContent = Container(
+                    color: Colors.grey.shade200,
+                    child: const Center(
+                      child: SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: _primary,
+                        ),
+                      ),
+                    ),
+                  );
+                } else if (url == null || url.isEmpty) {
+                  imageContent = Container(
+                    color: Colors.grey.shade200,
+                    alignment: Alignment.center,
+                    child: Icon(
+                      Icons.storefront_outlined,
+                      color: Colors.grey.shade500,
+                      size: 28,
+                    ),
+                  );
+                } else {
+                  imageContent = Image.network(
+                    url,
+                    width: double.infinity,
+                    height: double.infinity,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => Container(
+                      color: Colors.grey.shade200,
+                      alignment: Alignment.center,
+                      child: Icon(
+                        Icons.broken_image_outlined,
+                        color: Colors.grey.shade500,
+                        size: 28,
+                      ),
+                    ),
+                  );
+                }
+
+                return GestureDetector(
+                  onTap: () => onTap(url),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      if (isClosed)
+                        ColorFiltered(
+                          colorFilter: ColorFilter.mode(
+                            Colors.black.withValues(alpha: 0.35),
+                            BlendMode.darken,
+                          ),
+                          child: imageContent,
+                        )
+                      else
+                        imageContent,
+                      Positioned(
+                        top: 8,
+                        left: 8,
+                        child: GestureDetector(
+                          onTap: onFavoriteToggle,
+                          child: Icon(
+                            isFavorite
+                                ? Icons.favorite
+                                : Icons.favorite_border,
+                            color: isFavorite ? Colors.red : Colors.white,
+                            size: 22,
+                            shadows: const [
+                              Shadow(blurRadius: 4, color: Colors.black45),
+                            ],
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        top: 8,
+                        right: 8,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: isClosed ? Colors.red.shade700 : _primary,
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: Text(
+                            isClosed
+                                ? (isArabic ? 'مغلق' : 'Closed')
+                                : (isArabic ? 'مفتوح' : 'Open'),
+                            style: const TextStyle(
+                              fontFamily: 'Tajawal',
+                              color: Colors.white,
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (isCrowded && !isClosed)
+                        Positioned(
+                          top: 8,
+                          right: 68,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.orange.shade700,
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: Text(
+                              isArabic ? 'مزدحم' : 'Crowded',
+                              style: const TextStyle(
+                                fontFamily: 'Tajawal',
+                                color: Colors.white,
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+            child: Column(
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        name,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontFamily: 'Tajawal',
+                          fontWeight: FontWeight.bold,
+                          color: isQueueOpen ? Colors.black87 : Colors.black45,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                      stream:
+                          QueueRepository.instance.watchMembersCount(docId),
+                      builder: (context, membersSnap) {
+                        if (membersSnap.connectionState ==
+                            ConnectionState.waiting) {
+                          return const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: _primary,
+                            ),
+                          );
+                        }
+
+                        if (membersSnap.hasError) {
+                          return const Icon(
+                            Icons.error_outline,
+                            size: 16,
+                            color: Colors.red,
+                          );
+                        }
+
+                        final count = QueueRepository.queuePartyCount(
+                          membersSnap.data,
+                        );
+
+                        return Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              '$count',
+                              style: const TextStyle(
+                                fontFamily: 'Tajawal',
+                                fontSize: 14,
+                                fontWeight: FontWeight.bold,
+                                color: _primary,
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            const Icon(
+                              Icons.people_outline,
+                              size: 16,
+                              color: _primary,
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Expanded(
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.location_on_outlined,
+                            size: 14,
+                            color: _textSecondary,
+                          ),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: GestureDetector(
+                              onTap: onOpenMaps,
+                              child: Text(
+                                address.isNotEmpty
+                                    ? address
+                                    : (isArabic ? 'لا يوجد عنوان' : 'No address'),
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontFamily: 'Tajawal',
+                                  color: _textSecondary,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Text(
+                      isArabic ? 'في الطابور' : 'In queue',
+                      style: const TextStyle(
+                        fontFamily: 'Tajawal',
+                        fontSize: 11,
+                        color: _textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

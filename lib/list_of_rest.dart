@@ -1,14 +1,14 @@
 import 'package:flutter/material.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_application_in_queue_mac/admin_add_resturant.dart';
 import 'package:flutter_application_in_queue_mac/sign_in_register.dart';
+import 'package:flutter_application_in_queue_mac/services/auth_service.dart';
+import 'package:flutter_application_in_queue_mac/repositories/restaurant_repository.dart';
 
 class ListOfRest extends StatelessWidget {
   const ListOfRest({super.key});
 
   Future<void> _signOut(BuildContext context) async {
-    await FirebaseAuth.instance.signOut();
+    await AuthService.instance.signOut();
     Navigator.pushAndRemoveUntil(
       context,
       MaterialPageRoute(builder: (_) => const SignInPage()),
@@ -50,11 +50,8 @@ class ListOfRest extends StatelessWidget {
                 const SizedBox(height: 16),
 
                 Expanded(
-                  child: StreamBuilder<QuerySnapshot>(
-                    stream: FirebaseFirestore.instance
-                        .collection('restaurants')
-                        .orderBy('created_at', descending: true)
-                        .snapshots(),
+                  child: StreamBuilder(
+                    stream: RestaurantRepository.instance.watchRestaurantsOrdered(),
                     builder: (context, snapshot) {
                       if (snapshot.connectionState == ConnectionState.waiting) {
                         return const Center(child: CircularProgressIndicator());
@@ -71,8 +68,7 @@ class ListOfRest extends StatelessWidget {
                       return ListView.builder(
                         itemCount: restaurants.length,
                         itemBuilder: (context, index) {
-                          final data =
-                              restaurants[index].data() as Map<String, dynamic>;
+                          final data = restaurants[index].data();
                           final String name = data['name'] ?? 'بدون اسم';
                           final String imageUrl =
                               (data['image_url'] != null &&

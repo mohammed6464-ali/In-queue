@@ -34,22 +34,10 @@ class WelcomePage extends StatelessWidget {
                     // اللوجو — استبدل المسار بصورتك
                     // ضع صورتك مثلاً assets/in_queue_logo.png
                     Image.asset(
-                      'assets/img/in_queue_logo_white.png',
-                      height: 72,
+                      'assets/img/logo_wel.png',
+                      height:
+                          (theme.textTheme.displaySmall?.fontSize ?? 36) * 3.3,
                       fit: BoxFit.contain,
-                    ),
-                    const SizedBox(height: 4),
-
-                    // اسم التطبيق (إنجليزي + عربي)
-                    //
-                    //const SizedBox(height: 4),
-                    Text(
-                      'في قائمة الانتظار',
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: kText.withOpacity(.85),
-                        fontWeight: FontWeight.w500,
-                      ),
                     ),
                     const SizedBox(height: 28),
 

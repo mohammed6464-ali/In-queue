@@ -208,7 +208,7 @@ class _SignInPageState extends State<SignInPage> {
                         const SizedBox(height: 40),
                         Center(
                           child: Image.asset(
-                            'assets/img/in_queue_logo.png',
+                            'assets/img/new_logo.png',
                             width: 100,
                             height: 100,
                             fit: BoxFit.contain,
