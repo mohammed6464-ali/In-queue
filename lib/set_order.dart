@@ -117,6 +117,7 @@ class _SetOrderState extends State<SetOrder> {
         return StatefulBuilder(
           builder: (context, setSt) {
             return AlertDialog(
+              backgroundColor: _background,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(16),
               ),
